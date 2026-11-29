@@ -1,7 +1,7 @@
 import type { OutboxTransaction } from '@hoshinotatsuya/outbox';
 
 /**
- * Как открыть свою транзакцию. По умолчанию — `transactionKeepingFailure`
- * из `@hoshinotatsuya/pg-runtime` над базой оркестратора (`sagaTransactionRunner`).
+ * How to open an own transaction. By default `transactionKeepingFailure`
+ * from `@hoshinotatsuya/pg-runtime` over the orchestrator database (`sagaTransactionRunner`).
  */
 export type SagaTransactionRunner = <T>(work: (tx: OutboxTransaction) => Promise<T>) => Promise<T>;

@@ -2,11 +2,11 @@ import { SAGA_ERROR_TEXT } from './saga-error-text-patterns.constant';
 import { sagaValueText } from './saga-value-text';
 
 /**
- * Одна ошибка цепочки `cause` → строка для текста отказа: `[SQLSTATE] Имя: сообщение`
- * без хвоста `params`; обёртка запроса драйвера — `null` (её текст несёт параметры).
- * Ошибка узнаётся по форме (строка `message`), а не `instanceof`: у ошибки из
- * другого контекста (vm, вторая копия пакета) имя иначе терялось бы. Значение,
- * чтение которого бросает (Proxy), — текст, а не отказ.
+ * One error of the `cause` chain → a string for the failure text: `[SQLSTATE] Name: message`
+ * without the `params` tail; a driver query wrapper gives `null` (its text carries the parameters).
+ * An error is recognized by shape (a `message` string), not by `instanceof`: for an error from
+ * another realm (vm, a second copy of the package) the name would otherwise be lost. A value
+ * whose reading throws (Proxy) gives a text, not a failure.
  */
 export const sagaErrorPart = (error: unknown): string | null => {
   try {
@@ -22,7 +22,7 @@ export const sagaErrorPart = (error: unknown): string | null => {
       return `${prefix}${typeof name === 'string' && name.length > 0 ? `${name}: ` : ''}${text}`;
     }
   } catch {
-    // Чтение полей бросило: остаётся текст самого значения.
+    // Reading the fields threw: what remains is the text of the value itself.
   }
   return error === undefined ? null : sagaValueText(error);
 };

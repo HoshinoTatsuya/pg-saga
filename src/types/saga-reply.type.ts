@@ -2,8 +2,8 @@ import type { SagaPhase } from './saga-phase.type';
 import type { SagaReplyOutcome } from './saga-reply-outcome.type';
 
 /**
- * Ответ участника на команду. Применяется не больше одного раза на команду
- * (`commandId` — ключ inbox): второй ответ на ту же команду — дубль.
+ * A participant reply to a command. It is applied no more than once per command
+ * (`commandId` is the inbox key): a second reply to the same command is a duplicate.
  */
 export interface SagaReply {
   readonly commandId: string;
@@ -14,12 +14,12 @@ export interface SagaReply {
   readonly attempt: number;
   readonly outcome: SagaReplyOutcome;
   /**
-   * Выход шага (объект: литерал, интерфейс, экземпляр класса) — вливается в
-   * контекст. Только при `ok` фазы выполнения.
+   * The step output (an object: a literal, an interface, a class instance), merged into the
+   * context. Only with `ok` of the execution phase.
    */
   readonly data?: object | null;
-  /** Причина отказа (`failed`). */
+  /** The refusal reason (`failed`). */
   readonly error?: string;
-  /** `false` — без повторов (окончательный отказ). По умолчанию повтор. */
+  /** `false` means no retries (a final refusal). Retried by default. */
   readonly retryable?: boolean;
 }

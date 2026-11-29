@@ -29,14 +29,14 @@ import { sagaTransactionRunner } from './saga-transaction-runner';
 
 const ALL_EXECUTED = ['reserve:execute', 'notify:execute', 'charge:execute', 'ship:execute'];
 
-/** Обрыв посреди шага и неизвестный исход COMMIT: сага продолжается, шаг не задваивается. */
-describeDb('SagaOrchestrator: отказы инфраструктуры', () => {
+/** A break in the middle of a step and an unknown COMMIT outcome: the saga continues, the step is not duplicated. */
+describeDb('SagaOrchestrator: infrastructure failures', () => {
   let database: TestDatabase;
   let clock: TestClock;
   let script: FailureScript;
   let release: () => void;
 
-  /** Ворота внутри шага charge первой попытки: шаг стоит, пока проверка не отпустит. */
+  /** A gate inside the charge step of the first attempt: the step stands until the check releases it. */
   const gateCharge = (): Promise<number> =>
     new Promise((entered) => {
       const gate = new Promise<void>((resolve) => {
@@ -94,7 +94,7 @@ describeDb('SagaOrchestrator: отказы инфраструктуры', () => 
     script.inside = undefined;
   });
 
-  it('соединение шага оборвано сервером посреди шага: эффект откатился, повтор доставки доводит сагу без второго шага', async () => {
+  it('the step connection was broken by the server in the middle of the step: the effect rolled back, a delivery retry finishes the saga without a second step', async () => {
     const definition = orderSaga(script);
     const replica = createReplica({ pool: database.newPool(4), clock, definitions: [definition] });
     const entered = gateCharge();
@@ -111,27 +111,27 @@ describeDb('SagaOrchestrator: отказы инфраструктуры', () => 
       failure: null,
     });
     expect(await effectsOf(database.pool, 'k-1')).toEqual(ALL_EXECUTED);
-    // Обрыв — не отказ шага: попытка шага не потрачена, повторила доставка outbox
-    // (attempts outbox — число неудачных доставок).
+    // A break is not a step failure: the step attempt is not spent, the outbox delivery retried
+    // (outbox attempts is the number of failed deliveries).
     expect((await journalOf(replica, 'k-1')).filter((entry) => entry.endsWith(':charge'))).toEqual([
       'step-completed:charge',
     ]);
     expect(await commandRow(2)).toEqual([{ status: 'published', attempts: 1 }]);
   });
 
-  it('процесс умер посреди шага (код встал, соединение оборвано): новый процесс после окна перехвата доводит сагу', async () => {
+  it('the process died in the middle of a step (the code stopped, the connection was broken): a new process after the takeover window finishes the saga', async () => {
     const definition = orderSaga(script);
     const dead = createReplica({ pool: database.newPool(4), clock, definitions: [definition] });
     const entered = gateCharge();
     await dead.start(definition, 'k-2', { orderId: 'k' });
     await dead.relay.runOnce();
     await dead.relay.runOnce();
-    // Третий проход доходит до шага charge и навсегда встаёт внутри него: процесс «умер».
+    // The third pass reaches the charge step and stops inside it forever: the process "died".
     const abandoned = dead.relay.runOnce();
     await terminate(await entered);
     expect(await commandRow(2)).toEqual([{ status: 'dispatching', attempts: 0 }]);
 
-    // Новый процесс: свой пул, своё определение (новый объект с теми же шагами и версией).
+    // A new process: its own pool, its own definition (a new object with the same steps and version).
     const restarted = createReplica({ pool: database.newPool(4), clock, definitions: [orderSaga(script)] });
     await pump(clock, [restarted]);
 
@@ -140,24 +140,24 @@ describeDb('SagaOrchestrator: отказы инфраструктуры', () => 
     expect(
       (await journalOf(restarted, 'k-2')).filter((entry) => entry === 'step-completed:charge'),
     ).toHaveLength(1);
-    // «Умерший» код просыпается: его соединения нет, его отметки не находят свой захват.
+    // The "dead" code wakes up: its connection is gone, its marks do not find their claim.
     release();
     await abandoned;
     expect(await effectsOf(database.pool, 'k-2')).toEqual(ALL_EXECUTED);
   });
 
-  describe('CommitOutcomeUnknownError на транзакции шага', () => {
+  describe('CommitOutcomeUnknownError on the step transaction', () => {
     /**
-     * Обёртка транзакции: на транзакции, где выполнялся шаг charge, —
-     * `committed`: COMMIT прошёл, вызывающему — «исход неизвестен»;
-     * `rolled-back`: транзакция откатилась, вызывающему — тот же отказ.
-     * Обе реальности возможны при обрыве после отправки COMMIT.
+     * A transaction wrapper: on the transaction where the charge step ran,
+     * `committed`: COMMIT went through, the caller gets "the outcome is unknown";
+     * `rolled-back`: the transaction rolled back, the caller gets the same failure.
+     * Both realities are possible with a break after sending COMMIT.
      */
     const unknownOutcome =
       (mode: 'committed' | 'rolled-back', state: { armed: boolean; sawCharge: boolean }) =>
       (inner: SagaTransactionRunner): SagaTransactionRunner =>
       async <T>(work: Parameters<SagaTransactionRunner>[0]): Promise<T> => {
-        const cut = new Error('обрыв после отправки COMMIT');
+        const cut = new Error('break after sending COMMIT');
         state.sawCharge = false;
         if (mode === 'committed') {
           const result = (await inner(work)) as T;
@@ -182,7 +182,7 @@ describeDb('SagaOrchestrator: отказы инфраструктуры', () => 
       };
 
     it.each(['committed', 'rolled-back'] as const)(
-      'исход %s: сага доходит до конца, шаг charge выполнен ровно один раз',
+      'outcome %s: the saga reaches the end, the charge step is done exactly once',
       async (mode) => {
         const state = { armed: true, sawCharge: false };
         script.inside = async (step) => {
@@ -212,11 +212,11 @@ describeDb('SagaOrchestrator: отказы инфраструктуры', () => 
     );
 
     /**
-     * Атомарность: транзакция шага откатилась ПОСЛЕ того, как шаг и переход
-     * записаны, — не остаётся ни эффекта, ни записи о шаге, ни сдвига
-     * экземпляра, ни следующей команды.
+     * Atomicity: the step transaction rolled back AFTER the step and the transition were
+     * written: neither the effect, nor the record of the step, nor the move of the
+     * instance, nor the next command remains.
      */
-    it('откат транзакции шага снимает всё вместе: эффект, журнал, состояние, следующую команду', async () => {
+    it('a rollback of the step transaction removes everything together: the effect, the journal, the state, the next command', async () => {
       const state = { armed: true, sawCharge: false };
       script.inside = async (step) => {
         if (step === 'charge') {
@@ -257,13 +257,13 @@ describeDb('SagaOrchestrator: отказы инфраструктуры', () => 
   });
 
   /**
-   * Последний запрос шага начат поздно: без потолка-остатка он шёл бы на
-   * сервере весь свой statement_timeout (потолок шага целиком), ROLLBACK
-   * стоял бы за ним, а запись отказа не дождалась бы строки экземпляра —
-   * отказ не записан, попытка не потрачена, шаг повторяется до DEAD.
-   * Ожидание строки — у РАННЕРА (его применяет транзакция), а не у оркестратора.
+   * The last step query is started late: without the remaining-budget ceiling it would run on the
+   * server for its whole statement_timeout (the whole step ceiling), ROLLBACK
+   * would wait behind it, and recording the failure would not get the instance row in time:
+   * the failure is not recorded, the attempt is not spent, the step is retried until DEAD.
+   * The row wait belongs to the RUNNER (the transaction applies it), not to the orchestrator.
    */
-  describe('потолок запроса шага — остаток бюджета шага', () => {
+  describe('the step query ceiling is the rest of the step budget', () => {
     const effects = pgTable('effects', {
       id: serial('id').primaryKey(),
       sagaId: text('saga_id').notNull(),
@@ -272,8 +272,8 @@ describeDb('SagaOrchestrator: отказы инфраструктуры', () => 
       attempt: integer('attempt').notNull(),
     });
 
-    it.each(['execute', 'построитель'] as const)(
-      'второй запрос (%s) начат за 100 мс до потолка шага 8 с: step-timed-out записан тем же проходом релея',
+    it.each(['execute', 'builder'] as const)(
+      'the second query (%s) is started 100 ms before the 8 s step ceiling: step-timed-out is recorded by the same relay pass',
       async (via) => {
         let calls = 0;
         const definition = defineSaga<{ x: number }>(`late-${via === 'execute' ? 'e' : 'b'}`, { version: 1 })
@@ -317,7 +317,7 @@ describeDb('SagaOrchestrator: отказы инфраструктуры', () => 
             WHERE event_type = 'saga.command' AND payload->>'attempt' = '1'`,
         );
         expect(rows).toEqual([{ status: 'published', attempts: 0 }]);
-        // На сервере поздний запрос не идёт: потолок снял его там же.
+        // The late query does not run on the server: the ceiling cut it there too.
         const active = await database.pool.query<{ n: number }>(
           `SELECT count(*)::int AS n FROM pg_stat_activity
             WHERE state = 'active' AND query LIKE '%pg_sleep(7.9)%' AND pid <> pg_backend_pid()`,

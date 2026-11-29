@@ -1,4 +1,4 @@
-/** Сообщение саги (команда, таймер, ответ) или выход шага — не той формы. */
+/** A saga message (a command, a timer, a reply) or a step output of the wrong shape. */
 export class SagaPayloadError extends Error {
   public override readonly name = 'SagaPayloadError';
 

@@ -1,7 +1,7 @@
-/** Имена таблиц саги во время работы (`[a-z_][a-z0-9_]*`). */
+/** The saga table names at runtime (`[a-z_][a-z0-9_]*`). */
 export interface SagaTableNames {
   readonly instances: string;
   readonly journal: string;
-  /** Схема; не задана — `search_path` соединения. */
+  /** The schema; not set means the connection `search_path`. */
   readonly schema?: string;
 }

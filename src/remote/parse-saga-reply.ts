@@ -6,21 +6,21 @@ import { sagaValueText } from '../runtime/saga-value-text';
 import type { SagaReply } from '../types/saga-reply.type';
 import type { SagaReplyOutcome } from '../types/saga-reply-outcome.type';
 
-/** Разбор ответа участника: адрес — строго, `data` — объект или ничего. */
+/** Parsing a participant reply: the address strictly, `data` an object or nothing. */
 export const parseSagaReply = (payload: unknown): SagaReply => {
-  const address = parseSagaCommandPayload('ответ', payload);
+  const address = parseSagaCommandPayload('reply', payload);
   const record = payload as Record<string, unknown>;
   const outcome = record.outcome;
   if (!(Object.values(SAGA_REPLY_OUTCOME) as unknown[]).includes(outcome)) {
-    throw new SagaPayloadError(`ответ: outcome — ${sagaValueText(outcome)}`);
+    throw new SagaPayloadError(`reply: outcome is ${sagaValueText(outcome)}`);
   }
   const data = record.data;
   if (data !== undefined && data !== null && (typeof data !== 'object' || Array.isArray(data))) {
-    throw new SagaPayloadError('ответ: data — объект или ничего');
+    throw new SagaPayloadError('reply: data must be an object or nothing');
   }
   const retryable = record.retryable;
   if (retryable !== undefined && typeof retryable !== 'boolean') {
-    throw new SagaPayloadError('ответ: retryable — boolean');
+    throw new SagaPayloadError('reply: retryable must be a boolean');
   }
   return {
     ...address,

@@ -25,8 +25,8 @@ import {
 import { type FailureScript, newScript, orderSaga } from '../testing/test-sagas';
 import type { SagaMetrics } from '../types/saga-metrics.type';
 
-/** Оркестратор на настоящей базе под ролью без суперправ: локальные шаги. */
-describeDb('SagaOrchestrator: локальные шаги', () => {
+/** The orchestrator on a real database under a role without superuser rights: local steps. */
+describeDb('SagaOrchestrator: local steps', () => {
   let database: TestDatabase;
   let clock: TestClock;
   let script: FailureScript;
@@ -61,9 +61,9 @@ describeDb('SagaOrchestrator: локальные шаги', () => {
     await replica.relay.stop({ deadlineMs: 1_000 });
   });
 
-  it('счастливый путь: все шаги по порядку, контекст копится, журнал полный, хук completed — один раз', async () => {
+  it('the happy path: all steps in order, the context accumulates, the journal is complete, the completed hook fires once', async () => {
     await expect(replica.start(orderSaga(script), 'o-1', { orderId: '1' })).rejects.toThrow(
-      'не зарегистрирована',
+      'is not registered',
     );
     const definition = orderSaga(script);
     const local = createReplica({ pool: database.pool, clock, definitions: [definition], metrics });
@@ -99,23 +99,23 @@ describeDb('SagaOrchestrator: локальные шаги', () => {
     expect(local.warnings).toEqual([]);
   });
 
-  it('повтор старта с тем же id ничего не делает; старт в откатившейся транзакции не оставляет ничего', async () => {
-    expect(
-      await replica.start(orderSaga(script), 'x', { orderId: 'x' }).catch(() => 'не зарегистрирована'),
-    ).toBe('не зарегистрирована');
+  it('a repeated start with the same id does nothing; a start in a rolled-back transaction leaves nothing', async () => {
+    expect(await replica.start(orderSaga(script), 'x', { orderId: 'x' }).catch(() => 'not registered')).toBe(
+      'not registered',
+    );
     const definition = orderSaga(script);
     const local = createReplica({ pool: database.pool, clock, definitions: [definition] });
 
     expect(await local.start(definition, 'o-2', { orderId: '2' })).toBe(true);
-    expect(await local.start(definition, 'o-2', { orderId: 'другой' })).toBe(false);
+    expect(await local.start(definition, 'o-2', { orderId: 'another' })).toBe(false);
     const failure = await rejectionOf(
       local.transaction(async (tx) => {
         await local.orchestrator.start(tx, definition, { id: 'o-3', input: { orderId: '3' } });
-        throw new Error('откат вызывающего');
+        throw new Error('the caller rolled back');
       }),
     );
 
-    expect(String(failure)).toContain('откат вызывающего');
+    expect(String(failure)).toContain('the caller rolled back');
     const { rows } = await database.pool.query<{ id: string; context: unknown }>(
       `SELECT id, context FROM ${TEST_TABLES.instances} ORDER BY id`,
     );
@@ -126,7 +126,7 @@ describeDb('SagaOrchestrator: локальные шаги', () => {
     expect(commands.rows).toEqual([{ aggregate_id: 'o-2' }]);
   });
 
-  it('id занят — start говорит кем: та же сага и версия или другая', async () => {
+  it('the id is taken: start says by whom: the same saga and version or another one', async () => {
     const definition = orderSaga(script);
     const local = createReplica({ pool: database.pool, clock, definitions: [definition] });
     expect(await local.start(definition, 'o-busy', { orderId: '1' })).toBe(true);
@@ -139,11 +139,11 @@ describeDb('SagaOrchestrator: локальные шаги', () => {
     });
   });
 
-  it('тот же id после prune — новый экземпляр едет: отметки inbox и строки outbox прежнего его не глушат', async () => {
-    // Прежде id сообщений зависели только от (id, поколение, фаза, шаг,
-    // попытка): первая команда нового экземпляра совпадала с командой
-    // прежнего, outbox считал её дублем, inbox — уже обработанной, и start
-    // отвечал started: true про сагу, которая не поедет никогда.
+  it('the same id after prune: the new instance moves: the inbox marks and outbox rows of the previous one do not mute it', async () => {
+    // Previously the message ids depended only on (id, generation, phase, step,
+    // attempt): the first command of a new instance coincided with a command of the
+    // previous one, the outbox considered it a duplicate, the inbox already handled, and start
+    // answered started: true about a saga that would never move.
     const definition = orderSaga(script);
     const local = createReplica({ pool: database.pool, clock, definitions: [definition] });
     expect(await local.start(definition, 'o-again', { orderId: '1' })).toBe(true);
@@ -172,9 +172,9 @@ describeDb('SagaOrchestrator: локальные шаги', () => {
   });
 
   /**
-   * Отказ на каждом шаге: компенсируются РОВНО завершённые шаги, у которых
-   * есть компенсация, и в ОБРАТНОМ порядке. Эффекты отказавшего шага
-   * откатились вместе с его транзакцией.
+   * A failure at each step: EXACTLY the finished steps that have
+   * a compensation are compensated, and in REVERSE order. The effects of the failed step
+   * were rolled back together with its transaction.
    */
   it.each([
     ['reserve', [], []],
@@ -182,7 +182,7 @@ describeDb('SagaOrchestrator: локальные шаги', () => {
     ['charge', ['reserve:execute', 'notify:execute'], ['reserve']],
     ['ship', ['reserve:execute', 'notify:execute', 'charge:execute'], ['charge', 'reserve']],
   ] as const)(
-    'отказ шага %s → компенсации завершённых в обратном порядке',
+    'a failure of step %s → compensations of the finished ones in reverse order',
     async (failing, executed, compensated) => {
       const definition = orderSaga(script);
       const local = createReplica({ pool: database.pool, clock, definitions: [definition], metrics });
@@ -193,13 +193,13 @@ describeDb('SagaOrchestrator: локальные шаги', () => {
 
       const effects = await effectsOf(database.pool, 'o-f');
       const compensations = effects.filter((effect) => effect.endsWith(':compensate'));
-      // Множество — отдельно от порядка: лишняя или пропущенная компенсация видна сама по себе.
+      // The set separately from the order: an extra or a missing compensation is visible by itself.
       expect(new Set(compensations)).toEqual(new Set(compensated.map((step) => `${step}:compensate`)));
       expect(effects).toEqual([...executed, ...compensated.map((step) => `${step}:compensate`)]);
       const instance = await instanceOf(local, 'o-f');
       expect({ status: instance.status, failure: instance.failure }).toEqual({
         status: SAGA_STATUS.compensated,
-        failure: `Error: ${failing}: отказ попытки 3`,
+        failure: `Error: ${failing}: attempt 3 failed`,
       });
       const journal = await journalOf(local, 'o-f');
       expect(journal.filter((entry) => entry === `step-failed:${failing}`)).toHaveLength(3);
@@ -216,7 +216,7 @@ describeDb('SagaOrchestrator: локальные шаги', () => {
     },
   );
 
-  it('повтор с паузой: два отказа, третья попытка проходит; паузы — по backoff, эффект шага один', async () => {
+  it('a retry with a pause: two failures, the third attempt goes through; the pauses follow backoff, the step effect is single', async () => {
     const definition = orderSaga(script);
     const local = createReplica({ pool: database.pool, clock, definitions: [definition] });
     script.execute.set('charge', 2);
@@ -235,7 +235,7 @@ describeDb('SagaOrchestrator: локальные шаги', () => {
         WHERE event_type = 'saga.command' AND payload->>'stepIndex' = '2'
         ORDER BY attempt`,
     );
-    // random = 0.5: половина паузы постоянная, половина — 0.5 от неё: 750 и 1500 мс.
+    // random = 0.5: half of the pause is constant, the other half is 0.5 of it: 750 and 1500 ms.
     expect(rows).toEqual([
       { attempt: 1, delay: 0 },
       { attempt: 2, delay: 750 },
@@ -243,7 +243,7 @@ describeDb('SagaOrchestrator: локальные шаги', () => {
     ]);
   });
 
-  it('SagaStepRejectedError — без повторов: одна попытка, сразу компенсации', async () => {
+  it('SagaStepRejectedError: no retries: one attempt, compensations at once', async () => {
     const definition = orderSaga(script);
     const local = createReplica({ pool: database.pool, clock, definitions: [definition], metrics });
     script.execute.set('charge', 'reject');
@@ -262,7 +262,7 @@ describeDb('SagaOrchestrator: локальные шаги', () => {
     expect(signals).toEqual(['failed:charge:1:false', 'compensated:o-j']);
   });
 
-  it('локальный шаг дольше timeoutMs — отказ по таймауту с повторами, затем компенсации', async () => {
+  it('a local step longer than timeoutMs: a failure by timeout with retries, then compensations', async () => {
     const definition = orderSaga(script, 1, 150);
     const local = createReplica({ pool: database.pool, clock, definitions: [definition] });
     script.execute.set('reserve', 'hang');
@@ -273,7 +273,7 @@ describeDb('SagaOrchestrator: локальные шаги', () => {
     const instance = await instanceOf(local, 'o-t');
     expect({ status: instance.status, failure: instance.failure }).toEqual({
       status: SAGA_STATUS.compensated,
-      failure: 'SagaStepTimeoutError: шаг не уложился в 150 мс',
+      failure: 'SagaStepTimeoutError: the step did not fit in 150 ms',
     });
     expect(
       (await journalOf(local, 'o-t')).filter((entry) => entry === 'step-timed-out:reserve'),
@@ -281,7 +281,7 @@ describeDb('SagaOrchestrator: локальные шаги', () => {
     expect(await effectsOf(database.pool, 'o-t')).toEqual([]);
   });
 
-  it('упала компенсация: повторы, затем stuck (хук stuck — один раз); ручной повтор доводит до compensated', async () => {
+  it('a compensation failed: retries, then stuck (the stuck hook fires once); a manual retry brings it to compensated', async () => {
     const definition = orderSaga(script);
     const local = createReplica({ pool: database.pool, clock, definitions: [definition], metrics });
     script.execute.set('charge', 'reject');
@@ -311,16 +311,16 @@ describeDb('SagaOrchestrator: локальные шаги', () => {
         status: SAGA_STATUS.stuck,
         step: 'reserve',
         attempt: 3,
-        failure: 'SagaStepRejectedError: charge: окончательный отказ',
-        lastError: 'Error: reserve: отказ попытки 3',
+        failure: 'SagaStepRejectedError: charge: final refusal',
+        lastError: 'Error: reserve: attempt 3 failed',
         stuckForMs: 0,
       },
     ]);
-    // Застрявший сам не двигается: команд в outbox не осталось.
+    // A stuck one does not move by itself: there are no commands left in the outbox.
     expect((await pump(clock, [local])).rounds).toBe(1);
 
     script.compensate.delete('reserve');
-    await local.admin.retry('o-s', 'склад поднят');
+    await local.admin.retry('o-s', 'warehouse is back up');
     await pump(clock, [local]);
 
     const done = await instanceOf(local, 'o-s');
@@ -340,7 +340,7 @@ describeDb('SagaOrchestrator: локальные шаги', () => {
     ]);
   });
 
-  it('компенсация отказала дважды и прошла — не stuck; resolve и retry только для stuck', async () => {
+  it('a compensation failed twice and passed: not stuck; resolve and retry only for stuck', async () => {
     const definition = orderSaga(script);
     const local = createReplica({ pool: database.pool, clock, definitions: [definition] });
     script.execute.set('notify', 'reject');
@@ -352,29 +352,29 @@ describeDb('SagaOrchestrator: локальные шаги', () => {
     expect((await instanceOf(local, 'o-c')).status).toBe(SAGA_STATUS.compensated);
     const refused = await rejectionOf(local.admin.retry('o-c'));
     expect(refused).toBeInstanceOf(SagaStateError);
-    await expect(local.admin.resolve('o-c', 'нечего разбирать')).rejects.toBeInstanceOf(SagaStateError);
-    await expect(local.admin.retry('нет-такого')).rejects.toThrow('экземпляра нет-такого нет');
+    await expect(local.admin.resolve('o-c', 'nothing to resolve')).rejects.toBeInstanceOf(SagaStateError);
+    await expect(local.admin.retry('no-such')).rejects.toThrow('no instance no-such');
 
     script.execute.set('notify', 'reject');
     script.compensate.set('reserve', 'always');
     await local.start(definition, 'o-z', { orderId: 'z' });
     await pump(clock, [local]);
-    await local.admin.resolve('o-z', 'возврат проведён вручную');
+    await local.admin.resolve('o-z', 'refund made by hand');
 
     const resolved = await local.admin.show('o-z');
     expect({ status: resolved?.instance.status, last: resolved?.journal.at(-1) }).toEqual({
       status: SAGA_STATUS.resolved,
       last: expect.objectContaining({
         event: 'manual-resolve',
-        detail: 'возврат проведён вручную',
+        detail: 'refund made by hand',
         step: 'reserve',
       }),
     });
   });
 
-  it('timeoutMs локального шага — и потолок SQL шага (statement_timeout); шаг без своего — потолок по умолчанию', async () => {
-    // Прежде таймаут отменял только ожидание в процессе: pg_sleep(3) при
-    // timeoutMs 200 держал строку экземпляра и соединение все 3 секунды.
+  it('the timeoutMs of a local step is also the step SQL ceiling (statement_timeout); a step without its own gets the default ceiling', async () => {
+    // Previously the timeout cancelled only the wait in the process: pg_sleep(3) with
+    // timeoutMs 200 held the instance row and the connection for all 3 seconds.
     const seen: string[] = [];
     script.inside = async (step, args) => {
       const result = await args.tx.execute(sql`SELECT current_setting('statement_timeout') AS value`);
@@ -386,8 +386,8 @@ describeDb('SagaOrchestrator: локальные шаги', () => {
     await pump(clock, [local]);
 
     expect((await instanceOf(local, 'o-sql-timeout')).status).toBe(SAGA_STATUS.completed);
-    // Потолок запроса — остаток бюджета шага: не больше потолка шага и почти весь
-    // он у первого запроса (шаг только начат).
+    // The query ceiling is the rest of the step budget: no more than the step ceiling and almost all
+    // of it for the first query (the step has just started).
     const ms = seen.slice(0, 2).map((entry) => {
       const [step, value] = entry.split(':') as [string, string];
       const n = Number.parseInt(value, 10) * (value.endsWith('ms') ? 1 : 1_000);
@@ -403,7 +403,7 @@ describeDb('SagaOrchestrator: локальные шаги', () => {
     }
   });
 
-  it('SQL шага дольше timeoutMs снимается сервером: отказ шага по таймауту, а не ожидание конца запроса', async () => {
+  it('step SQL longer than timeoutMs is cancelled by the server: a step failure by timeout, not a wait for the query to end', async () => {
     script.inside = async (step, args) => {
       if (step === 'reserve' && args.attempt === 1) {
         await args.tx.execute(sql`SELECT pg_sleep(30)`);
@@ -414,7 +414,7 @@ describeDb('SagaOrchestrator: локальные шаги', () => {
     await local.start(definition, 'o-sql-cancel', { orderId: '1' });
     await pump(clock, [local]);
 
-    // pg_sleep(30) без потолка сервера держал бы прогон 30 с (потолок теста — 15 с).
+    // pg_sleep(30) without a server ceiling would hold the run for 30 s (the test ceiling is 15 s).
     const instance = await instanceOf(local, 'o-sql-cancel');
     expect({ status: instance.status, failed: (await journalOf(local, 'o-sql-cancel'))[1] }).toEqual({
       status: SAGA_STATUS.completed,
@@ -422,13 +422,13 @@ describeDb('SagaOrchestrator: локальные шаги', () => {
     });
   });
 
-  it('шаг поймал ошибку своего SQL и вернулся (25P02) — отказ шага с повтором, а не повторы доставки до DEAD', async () => {
+  it('a step caught an error of its SQL and returned (25P02): a step failure with a retry, not delivery retries until DEAD', async () => {
     script.inside = async (step, args) => {
       if (step === 'reserve' && args.attempt === 1) {
         try {
           await args.tx.execute(sql`SELECT 1 / 0`);
         } catch {
-          // Шаг «обработал» ошибку и продолжил — транзакция при этом прервана.
+          // The step "handled" the error and continued, while the transaction is aborted.
         }
       }
     };
@@ -443,13 +443,13 @@ describeDb('SagaOrchestrator: локальные шаги', () => {
       failed: shown?.journal.find((entry) => entry.event === 'step-failed')?.detail,
     }).toEqual({
       status: SAGA_STATUS.completed,
-      failed: expect.stringContaining('проглотил ошибку SQL: транзакция прервана (25P02)'),
+      failed: expect.stringContaining('swallowed an SQL error: the transaction is aborted (25P02)'),
     });
   });
 
-  it('время перехода — после шага: пауза повтора от момента отказа, finished_at включает последний шаг', async () => {
-    // Прежде `now` снимался ДО шага: шаг 15 с при паузе ~0,75 с ставил повтор
-    // в прошлое (сразу), а finished_at и длительность саги не видели последнего шага.
+  it('the transition time is after the step: the retry pause counts from the failure moment, finished_at includes the last step', async () => {
+    // Previously `now` was taken BEFORE the step: a 15 s step with a pause of ~0.75 s put the retry
+    // in the past (at once), and finished_at and the saga duration did not see the last step.
     script.execute.set('reserve', 1);
     let failedAt = 0;
     let shipEnd = 0;
@@ -479,7 +479,7 @@ describeDb('SagaOrchestrator: локальные шаги', () => {
     }).toEqual({ retryAfterFailure: true, finishedAtShipEnd: true });
   });
 
-  it('хук stepCompleted — по каждому выполненному шагу, после фиксации', async () => {
+  it('the stepCompleted hook fires for every done step, after commit', async () => {
     const completed: string[] = [];
     const definition = orderSaga(script);
     const local = createReplica({
@@ -493,7 +493,7 @@ describeDb('SagaOrchestrator: локальные шаги', () => {
     expect(completed).toEqual(['reserve:execute', 'notify:execute', 'charge:execute', 'ship:execute']);
   });
 
-  it('хук метрик, бросающий исключение, не ломает сагу', async () => {
+  it('a metrics hook that throws an exception does not break the saga', async () => {
     const definition = orderSaga(script);
     const local = createReplica({
       pool: database.pool,
@@ -501,7 +501,7 @@ describeDb('SagaOrchestrator: локальные шаги', () => {
       definitions: [definition],
       metrics: {
         completed: () => {
-          throw new Error('метрики недоступны');
+          throw new Error('metrics unavailable');
         },
       },
     });
@@ -513,13 +513,15 @@ describeDb('SagaOrchestrator: локальные шаги', () => {
     expect(local.warnings).toEqual([]);
   });
 
-  it('прямой вызов handle: чужой тип события и payload не той формы — отказ; экземпляра нет — stale', async () => {
-    await expect(replica.orchestrator.handle('other.event', {})).rejects.toThrow('не принадлежит саге');
+  it('a direct handle call: a foreign event type and a payload of the wrong shape are refused; no instance: stale', async () => {
+    await expect(replica.orchestrator.handle('other.event', {})).rejects.toThrow(
+      'does not belong to the saga',
+    );
     await expect(replica.orchestrator.handle('saga.command', { sagaId: 'x' })).rejects.toThrow('commandId');
     await expect(
       replica.orchestrator.handle('saga.command', {
         commandId: '6f1d3b52-a8e4-4c0f-9b7e-2d5a91c3e7f4',
-        sagaId: 'нет-такого',
+        sagaId: 'no-such',
         generation: 0,
         phase: 'execute',
         stepIndex: 0,

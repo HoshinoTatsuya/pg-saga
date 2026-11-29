@@ -25,15 +25,15 @@ import { sagaMessageId } from './saga-message-id';
 const HOUR = 3_600_000;
 
 /**
- * Воплощение (случайное при старте) — часть id сообщений И сверки «ждёт ли экземпляр
- * это сообщение»: после prune и нового старта с тем же id таймер и ответ
- * прежнего воплощения с тем же адресом новому экземпляру не применяются.
+ * The incarnation (random at start) is part of the message ids AND of the "does the instance wait for
+ * this message" check: after prune and a new start with the same id the timer and the reply
+ * of the previous incarnation with the same address do not apply to the new instance.
  */
-describeDb('SagaOrchestrator: сообщения прежнего воплощения того же id', () => {
+describeDb('SagaOrchestrator: messages of a previous incarnation of the same id', () => {
   let database: TestDatabase;
   let clock: TestClock;
 
-  /** paymentSaga с таймером ответа в час и без повторов шага. */
+  /** paymentSaga with a one-hour reply timer and no step retries. */
   const definition = (() => {
     const base = paymentSaga();
     return {
@@ -66,7 +66,7 @@ describeDb('SagaOrchestrator: сообщения прежнего воплоще
     }
   };
 
-  it('таймер прежнего воплощения (срок через час) созрел, когда НОВОЕ ждёт ответа на тот же шаг, — stale', async () => {
+  it('a timer of the previous incarnation (due in an hour) matured when the NEW one waits for a reply to the same step: stale', async () => {
     const billing = newBillingScript();
     const replica = createReplica({
       pool: database.pool,
@@ -74,17 +74,17 @@ describeDb('SagaOrchestrator: сообщения прежнего воплоще
       definitions: [definition],
       participants: billingParticipant(billing),
     });
-    // Воплощение 1 доезжает за секунды; его таймер ответа ждёт час.
+    // Incarnation 1 finishes in seconds; its reply timer waits for an hour.
     await replica.start(definition, 'order:1', { orderId: '1' });
     await passes(replica, 10);
     expect((await instanceOf(replica, 'order:1')).status).toBe(SAGA_STATUS.completed);
     clock.now = new Date(START.getTime() + 10 * 60_000);
     expect(await replica.admin.prune(new Date(clock.now.getTime() - 5 * 60_000))).toBe(1);
-    // Воплощение 2: участник молчит (ответ ещё в пути).
+    // Incarnation 2: the participant is silent (the reply is still on its way).
     billing.execute.push('silent');
     await replica.start(definition, 'order:1', { orderId: '1' });
     await passes(replica, 10);
-    // Час от первой отправки: созревает таймер ПРЕЖНЕГО воплощения.
+    // An hour since the first send: the timer of the PREVIOUS incarnation matures.
     clock.now = new Date(START.getTime() + HOUR + 1_000);
     await passes(replica, 10);
 
@@ -92,7 +92,7 @@ describeDb('SagaOrchestrator: сообщения прежнего воплоще
     expect({
       status: instance.status,
       stepIndex: instance.stepIndex,
-      // Ждёт своего таймера: +10 мин + час.
+      // It waits for its own timer: +10 min + an hour.
       wakeAt: instance.wakeAt?.getTime(),
       journal: await journalOf(replica, 'order:1'),
     }).toEqual({
@@ -101,14 +101,14 @@ describeDb('SagaOrchestrator: сообщения прежнего воплоще
       wakeAt: START.getTime() + 10 * 60_000 + HOUR,
       journal: ['saga-started', 'step-completed:reserve', 'step-dispatched:charge'],
     });
-    // Выборка не выродилась: таймер прежнего воплощения действительно доставлен.
+    // The sample did not degenerate: the timer of the previous incarnation really was delivered.
     const { rows } = await database.pool.query<{ n: number }>(
       `SELECT count(*)::int AS n FROM ${TEST_TABLES.outbox} WHERE event_type = 'saga.timer' AND status = 'published'`,
     );
     expect(rows[0]?.n).toBe(1);
   });
 
-  it('задержанный ответ прежнего воплощения — stale: данные не вливаются, шаг не пройден, журнал нового не тронут', async () => {
+  it('a delayed reply of the previous incarnation is stale: the data is not merged, the step is not passed, the journal of the new one is untouched', async () => {
     const billing = newBillingScript();
     billing.execute.push('silent');
     const replica = createReplica({
@@ -121,9 +121,9 @@ describeDb('SagaOrchestrator: сообщения прежнего воплоще
     await passes(replica, 10);
     const old = billing.received[0];
     if (old === undefined) {
-      throw new Error('участник не получил команду воплощения 1');
+      throw new Error('the participant did not get the command of incarnation 1');
     }
-    // Воплощение 1 — таймаут и компенсации; удалено.
+    // Incarnation 1: a timeout and compensations; deleted.
     clock.now = new Date(START.getTime() + HOUR + 1_000);
     await pump(clock, [replica]);
     expect((await instanceOf(replica, 'order:2')).status).toBe(SAGA_STATUS.compensated);
@@ -133,7 +133,7 @@ describeDb('SagaOrchestrator: сообщения прежнего воплоще
     await replica.start(definition, 'order:2', { orderId: '2' });
     await passes(replica, 10);
     const fresh = billing.received.at(-1);
-    // Двойник: адрес нового — тот же, что у прежнего; различает только воплощение.
+    // The counterpart: the address of the new one is the same as the previous one's; only the incarnation tells them apart.
     expect({ ...fresh, commandId: '', stepKey: '', incarnation: 0 }).toEqual({
       ...old,
       commandId: '',
@@ -158,9 +158,9 @@ describeDb('SagaOrchestrator: сообщения прежнего воплоще
       chargeId: undefined,
       journal: ['saga-started', 'step-completed:reserve', 'step-dispatched:charge'],
     });
-    // Двойник: ответ на команду НОВОГО воплощения применяется.
+    // The counterpart: a reply to a command of the NEW incarnation applies.
     if (fresh === undefined) {
-      throw new Error('участник не получил команду воплощения 2');
+      throw new Error('the participant did not get the command of incarnation 2');
     }
     expect(
       await replica.orchestrator.handleReply(sagaReplyOf(fresh, { ok: true, data: { chargeId: 'NEW' } })),
@@ -168,11 +168,11 @@ describeDb('SagaOrchestrator: сообщения прежнего воплоще
     expect((await instanceOf(replica, 'order:2')).context.chargeId).toBe('NEW');
   });
 
-  it('тот же id после prune при НЕПОДВИЖНЫХ часах и явном now старта — новый экземпляр едет, ключи шагов разные', async () => {
-    // Двойник реального использования: тесты потребителя с неподвижными часами
-    // и `now` старта из времени события — момент создания у обоих воплощений
-    // один и тот же. Воплощение по нему дало бы те же id сообщений: outbox
-    // счёл бы первую команду дублем, inbox — уже обработанной.
+  it('the same id after prune with a FROZEN clock and an explicit start now: the new instance moves, the step keys differ', async () => {
+    // A counterpart of real usage: consumer tests with a frozen clock
+    // and a start `now` from the event time: both incarnations have the same
+    // creation moment. An incarnation derived from it would give the same message ids: the outbox
+    // would consider the first command a duplicate, the inbox already handled.
     const billing = newBillingScript();
     const replica = createReplica({
       pool: database.pool,
@@ -208,7 +208,7 @@ describeDb('SagaOrchestrator: сообщения прежнего воплоще
     });
   });
 
-  it('тот же id после prune с неподвижными часами — локальная сага: шаги второго воплощения выполнены', async () => {
+  it('the same id after prune with a frozen clock, a local saga: the steps of the second incarnation are done', async () => {
     const script = newScript();
     const local = orderSaga(script);
     const replica = createReplica({ pool: database.pool, clock, definitions: [local] });
@@ -223,7 +223,7 @@ describeDb('SagaOrchestrator: сообщения прежнего воплоще
         expect(await replica.admin.prune(new Date(START.getTime() + 1))).toBe(1);
       }
     }
-    // Эффекты обоих воплощений: каждый шаг — дважды (по разу на воплощение).
+    // The effects of both incarnations: every step twice (once per incarnation).
     expect(await effectsOf(database.pool, 'order:local')).toEqual([
       'reserve:execute',
       'notify:execute',
@@ -236,7 +236,7 @@ describeDb('SagaOrchestrator: сообщения прежнего воплоще
     ]);
   });
 
-  it('экземпляр, начатый 0.1.0 (ключ формата 1): летящие ответ и таймер с id её формата — применяются', async () => {
+  it('an instance started by 0.1.0 (a format 1 key): an in-flight reply and timer with ids of its format apply', async () => {
     const billing = newBillingScript();
     billing.execute.push('silent', 'silent');
     const replica = createReplica({
@@ -248,7 +248,7 @@ describeDb('SagaOrchestrator: сообщения прежнего воплоще
     await replica.start(definition, 'legacy-reply', { orderId: '3' });
     await replica.start(definition, 'legacy-timer', { orderId: '4' });
     await passes(replica, 12);
-    // Строки, как их пишет 0.1.0: steps — массив имён.
+    // Rows as 0.1.0 writes them: steps is an array of names.
     await database.pool.query(
       `UPDATE ${TEST_TABLES.instances} SET steps = '["reserve","charge","ship"]'::jsonb`,
     );
@@ -256,7 +256,7 @@ describeDb('SagaOrchestrator: сообщения прежнего воплоще
       ({ sagaId, generation: 0, phase: 'execute', stepIndex: 1, attempt: 1, incarnation: null }) as const;
     const sent = billing.received.find((meta) => meta.sagaId === 'legacy-reply');
     if (sent === undefined) {
-      throw new Error('участник не получил команду');
+      throw new Error('the participant did not get the command');
     }
     expect(
       await replica.orchestrator.handleReply(
@@ -282,7 +282,7 @@ describeDb('SagaOrchestrator: сообщения прежнего воплоще
     });
   });
 
-  it('двойник: экземпляр 0.2.0 ответ с id формата 0.1.0 (без воплощения) не принимает', async () => {
+  it('counterpart: a 0.2.0 instance does not accept a reply with an id of the 0.1.0 format (without an incarnation)', async () => {
     const billing = newBillingScript();
     billing.execute.push('silent');
     const replica = createReplica({
@@ -295,7 +295,7 @@ describeDb('SagaOrchestrator: сообщения прежнего воплоще
     await passes(replica, 10);
     const sent = billing.received[0];
     if (sent === undefined) {
-      throw new Error('участник не получил команду');
+      throw new Error('the participant did not get the command');
     }
     const legacyRemote = sagaMessageId.remote({
       sagaId: 'fresh',

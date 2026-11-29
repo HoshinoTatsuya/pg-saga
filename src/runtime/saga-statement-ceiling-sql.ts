@@ -1,10 +1,10 @@
 /**
- * Запрос, ставящий `statement_timeout` транзакции (is_local) в остаток бюджета
- * шага `leftMs` — или оставляющий свой потолок шага, если тот меньше: шаг,
- * сам поставивший короткий потолок своему запросу, его не теряет (отмена
- * сервером, 57014, — таймаут шага). `0` у настройки — «без потолка», то есть
- * больше любого остатка. Число — целое мс: текст запроса без параметров
- * (простой протокол, одна посылка).
+ * A query that sets the transaction `statement_timeout` (is_local) to the rest of the step
+ * budget `leftMs`, or keeps the step's own ceiling if that is smaller: a step
+ * that set a short ceiling on its own query does not lose it (a cancellation by the
+ * server, 57014, is a step timeout). `0` for the setting means "no ceiling", that is,
+ * more than any remainder. The number is an integer of ms: the query text has no parameters
+ * (the simple protocol, one round trip).
  */
 export const sagaStatementCeilingSql = (leftMs: number): string => {
   const left = String(Math.max(1, Math.floor(leftMs)));

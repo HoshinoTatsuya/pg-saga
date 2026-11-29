@@ -1,13 +1,13 @@
 import { deepFreeze } from '../deep-freeze';
 
 /**
- * Теги `Object.prototype.toString` значений, которые `JSON.stringify` молча
- * опустошает: `{}` вместо содержимого (Map, Set, WeakMap, WeakSet, Promise) или
- * без сообщения и стека (Error и его наследники — поля неперечислимые), `{}` у
- * RegExp, ArrayBuffer и WeakRef. Типизированные массивы и DataView ловит
- * `ArrayBuffer.isView` (у каждого свой тег; JSON раскладывает их в ключи
- * «0», «1»…). Тег, а
- * не `instanceof`: значение из другого realm (vm, worker) тоже узнаётся.
+ * `Object.prototype.toString` tags of values that `JSON.stringify` silently
+ * empties: `{}` instead of the contents (Map, Set, WeakMap, WeakSet, Promise) or
+ * without the message and stack (Error and its subclasses: the fields are non-enumerable), `{}` for
+ * RegExp, ArrayBuffer and WeakRef. Typed arrays and DataView are caught by
+ * `ArrayBuffer.isView` (each has its own tag; JSON spreads them into the keys
+ * "0", "1"…). A tag, and
+ * not `instanceof`: a value from another realm (vm, worker) is recognized too.
  */
 export const SAGA_LOSSY_TAGS: readonly string[] = [
   '[object Map]',
@@ -16,7 +16,7 @@ export const SAGA_LOSSY_TAGS: readonly string[] = [
   '[object WeakSet]',
   '[object Promise]',
   '[object Error]',
-  // RegExp, буферы и слабая ссылка — тоже `{}`.
+  // RegExp, buffers and a weak reference also become `{}`.
   '[object RegExp]',
   '[object ArrayBuffer]',
   '[object SharedArrayBuffer]',

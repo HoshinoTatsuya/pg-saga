@@ -10,33 +10,35 @@ import type { SagaReplica } from './saga-rig';
 import { TEST_TABLES } from './saga-test-database';
 
 /**
- * Разбор команды на стороне участника — ровно как в версии 0.1.0: ключ шага
- * обязан быть `<sagaId>:<фаза>:<номер>` (формат 1), прочие поля служебной части
- * не смотрятся. Фикстура смешанного флота: участник, ещё не обновлённый до
- * 0.2.0, получает команды оркестратора 0.2.0.
+ * Parsing a command on the participant side exactly as in version 0.1.0: the step key
+ * must be `<sagaId>:<phase>:<number>` (format 1), the other fields of the service part
+ * are not looked at. A mixed-fleet fixture: a participant not yet updated to
+ * 0.2.0 receives commands of a 0.2.0 orchestrator.
  */
 export const parseSagaCommandV010 = (
   payload: unknown,
 ): { readonly meta: SagaCommandMeta; readonly data: unknown } => {
   if (typeof payload !== 'object' || payload === null || !('sagaCommand' in payload)) {
-    throw new SagaPayloadError('команда участнику: нет sagaCommand');
+    throw new SagaPayloadError('command to a participant: no sagaCommand');
   }
   const { sagaCommand, data } = payload as { sagaCommand: Record<string, unknown>; data: unknown };
-  const address = parseSagaCommandPayload('команда участнику', sagaCommand);
+  const address = parseSagaCommandPayload('command to a participant', sagaCommand);
   const { saga, step, version, stepKey } = sagaCommand;
   for (const [field, value] of [
     ['saga', saga],
     ['step', step],
   ] as const) {
     if (typeof value !== 'string' || value.length === 0 || value.length > SAGA_LIMIT.nameLength) {
-      throw new SagaPayloadError(`команда участнику: ${field} — ${String(value)}`);
+      throw new SagaPayloadError(`command to a participant: ${field} is ${String(value)}`);
     }
   }
   if (typeof version !== 'number' || !Number.isInteger(version) || version < 1) {
-    throw new SagaPayloadError(`команда участнику: version — ${String(version)}`);
+    throw new SagaPayloadError(`command to a participant: version is ${String(version)}`);
   }
   if (stepKey !== `${address.sagaId}:${address.phase}:${address.stepIndex}`) {
-    throw new SagaPayloadError(`команда участнику: stepKey не сходится с адресом — ${String(stepKey)}`);
+    throw new SagaPayloadError(
+      `command to a participant: stepKey does not match the address: ${String(stepKey)}`,
+    );
   }
   return {
     meta: { ...address, saga: saga as string, step: step as string, version, stepKey },
@@ -45,8 +47,8 @@ export const parseSagaCommandV010 = (
 };
 
 /**
- * Экземпляр, каким его начинает версия 0.1.0: `steps` — массив имён, первая
- * команда — с id её формата (без воплощения) в агрегате экземпляра.
+ * An instance as version 0.1.0 starts it: `steps` is an array of names, the first
+ * command has an id of its format (without an incarnation) in the instance aggregate.
  */
 export const startAsV010 = async (
   replica: SagaReplica,

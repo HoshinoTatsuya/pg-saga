@@ -4,7 +4,7 @@ import type { SagaStatus } from '../types/saga-status.type';
 import { decodeSagaSteps } from './decode-saga-steps';
 import { decodeTimestamp } from './decode-timestamp';
 
-/** Строка `saga_instances` от драйвера pg (jsonb разобран, timestamptz — Date). */
+/** A `saga_instances` row from the pg driver (jsonb parsed, timestamptz as a Date). */
 export const decodeSagaInstance = (row: Record<string, unknown>): SagaInstance => {
   const createdAt = decodeTimestamp(row.created_at);
   const steps = decodeSagaSteps(row.steps, createdAt);

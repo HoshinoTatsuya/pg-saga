@@ -1,17 +1,17 @@
 import type { SagaIndexNames } from './saga-index-names.type';
 
-/** Форма таблиц (`defineSagaTables`, `sagaTablesSql`). */
+/** The table shape (`defineSagaTables`, `sagaTablesSql`). */
 export interface SagaTablesOptions {
-  /** Экземпляры саг. */
+  /** Saga instances. */
   readonly instances: string;
-  /** Журнал шагов. */
+  /** The step journal. */
   readonly journal: string;
-  /** Схема таблиц (по умолчанию — `search_path` соединения); та же, что `SagaTableNames.schema`. */
+  /** The table schema (the connection `search_path` by default); the same as `SagaTableNames.schema`. */
   readonly schema?: string;
   /**
-   * Свои имена индексов и ограничений: производное имя длинной таблицы
-   * длиннее 63 байт (отказ — Postgres обрезал бы его молча) или не по
-   * конвенции проекта. Не заданные — производные.
+   * Own index and constraint names: the derived name of a long table is
+   * longer than 63 bytes (refused: Postgres would silently truncate it) or does not follow
+   * the project convention. Those not given are derived.
    */
   readonly indexNames?: Partial<SagaIndexNames>;
 }

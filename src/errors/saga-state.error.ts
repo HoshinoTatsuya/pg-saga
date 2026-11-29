@@ -1,6 +1,6 @@
 import type { SagaStatus } from '../types/saga-status.type';
 
-/** Ручное действие над экземпляром не в том состоянии (повтор не-`stuck` и т. п.). */
+/** A manual action on an instance in the wrong state (retrying a non-`stuck` one and so on). */
 export class SagaStateError extends Error {
   public override readonly name = 'SagaStateError';
 
@@ -11,8 +11,8 @@ export class SagaStateError extends Error {
   ) {
     super(
       status === null
-        ? `pg-saga: ${action}: экземпляра ${sagaId} нет`
-        : `pg-saga: ${action}: экземпляр ${sagaId} в состоянии ${status}, нужно stuck или blocked (или замёрзший с порогом простоя)`,
+        ? `pg-saga: ${action}: no instance ${sagaId}`
+        : `pg-saga: ${action}: instance ${sagaId} is in state ${status}, stuck or blocked is required (or stalled with an idle threshold)`,
     );
   }
 }

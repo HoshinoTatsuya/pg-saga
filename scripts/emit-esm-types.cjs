@@ -1,21 +1,21 @@
 'use strict';
 /**
- * ESM-декларации для условия `import`: каждый `dist/**\/*.d.ts` копируется в
- * `.d.mts` с явными расширениями относительных путей (`./x` → `./x.mjs`,
- * каталог → `./x/index.mjs`). Рантайм остаётся одним CJS — вторая копия классов
- * не появляется; меняется только то, как TypeScript потребителя резолвит
- * зависимости ИЗ деклараций пакета.
+ * ESM declarations for the `import` condition: every `dist/**\/*.d.ts` is copied to
+ * `.d.mts` with explicit extensions of relative paths (`./x` → `./x.mjs`,
+ * a directory → `./x/index.mjs`). The runtime stays a single CJS, so no second copy of the classes
+ * appears; only the way the consumer's TypeScript resolves
+ * dependencies FROM the package declarations changes.
  *
- * Зачем: пакет `"type": "commonjs"`, и его `.d.ts` берут drizzle по условию
- * `require` (`.d.cts`), а потребитель с `moduleResolution` bundler/nodenext-ESM
- * (и TypeScript 6 с `module: commonjs`) — по `import` (`.d.ts`). Два файла
- * деклараций одной установки — два разных класса `Column`, и таблица из
- * `defineOutboxTable` не принималась функциями drizzle потребителя (TS2345).
- * `.d.mts` — ESM по расширению, и drizzle из него резолвится так же, как у
- * потребителя. Проверка — `scripts/consumer-matrix.sh`.
+ * Why: the package is `"type": "commonjs"`, and its `.d.ts` take drizzle by the `require`
+ * condition (`.d.cts`), while a consumer with `moduleResolution` bundler/nodenext-ESM
+ * (and TypeScript 6 with `module: commonjs`) takes it by `import` (`.d.ts`). Two declaration
+ * files of one installation are two different `Column` classes, and a table from
+ * `defineOutboxTable` was not accepted by the consumer's drizzle functions (TS2345).
+ * `.d.mts` is ESM by extension, and drizzle resolves from it the same way as in the
+ * consumer. The check is `scripts/consumer-matrix.sh`.
  *
- * Путь, который не разрешился ни в файл, ни в каталог, — отказ сборки, а не
- * копия как есть: нерезолвящийся импорт в декларациях молча стал бы `any`.
+ * A path that resolved neither to a file nor to a directory fails the build instead of being
+ * copied as is: an unresolvable import in the declarations would silently become `any`.
  */
 const { readdirSync, readFileSync, statSync, existsSync, writeFileSync } = require('node:fs');
 const { dirname, join, resolve } = require('node:path');
@@ -41,7 +41,7 @@ function esmSpecifier(file, specifier) {
   if (existsSync(join(base, 'index.d.ts'))) {
     return `${specifier.replace(/\/$/, '')}/index.mjs`;
   }
-  throw new Error(`${file}: относительный импорт «${specifier}» не разрешился в декларацию`);
+  throw new Error(`${file}: relative import "${specifier}" did not resolve to a declaration`);
 }
 
 let written = 0;
@@ -54,6 +54,6 @@ for (const file of declarations(DIST)) {
   written += 1;
 }
 if (written === 0) {
-  throw new Error(`в ${DIST} нет ни одной декларации: сборка не прошла или каталог не тот`);
+  throw new Error(`no declarations in ${DIST}: the build failed or the directory is wrong`);
 }
-console.log(`ESM-декларации: ${written}`);
+console.log(`ESM declarations: ${written}`);

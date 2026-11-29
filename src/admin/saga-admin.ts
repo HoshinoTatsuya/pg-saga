@@ -24,10 +24,10 @@ import type { SagaStats } from '../types/saga-stats.type';
 import type { SagaStuckReportItem } from '../types/saga-stuck-report-item.type';
 
 /**
- * Ручной разбор и срезы: показать экземпляр с журналом, список, отчёт о
- * застрявших, повторить компенсацию застрявшего, пометить разобранным,
- * удалить завершённые по сроку. Определения саг разбору не нужны: ручной
- * повтор пишет обычную команду компенсации, а исполняет её оркестратор.
+ * Manual repair and snapshots: show an instance with its journal, a list, a report of
+ * stuck ones, retry the compensation of a stuck one, mark it resolved,
+ * delete finished ones by age. Repair does not need saga definitions: a manual
+ * retry writes an ordinary compensation command, and the orchestrator executes it.
  */
 export class SagaAdmin {
   private readonly _store: SagaStore;
@@ -48,17 +48,17 @@ export class SagaAdmin {
     return await this._store.list(this._deps.db, filter);
   }
 
-  /** Срез по сагам для метрик: активные, застрявшие, начато/завершено с `since`, возраст старейшего. */
+  /** A snapshot of sagas for metrics: active, stuck, started/finished since `since`, the age of the oldest. */
   public async stats(since: Date, now: Date = this._clock()): Promise<SagaStats[]> {
     if (!(since instanceof Date) || Number.isNaN(since.getTime()) || since.getTime() > now.getTime()) {
-      throw new SagaConfigError('since', 'начало окна — момент не позже текущего');
+      throw new SagaConfigError('since', 'the window start must be a moment no later than now');
     }
     return await this._store.stats(this._deps.db, now, since);
   }
 
   /**
-   * Ждущие человека, старейшие первыми: застрявшие (`stuck`) и вставшие на DEAD
-   * ожидаемого сообщения (`blocked`) — что сломалось, на каком шаге и сколько ждёт.
+   * Waiting for a human, oldest first: stuck (`stuck`) and stopped on a DEAD
+   * expected message (`blocked`): what broke, at which step and for how long it has been waiting.
    */
   public async stuckReport(limit = 100, now: Date = this._clock()): Promise<SagaStuckReportItem[]> {
     const stuck = await this._store.list(this._deps.db, {
@@ -69,11 +69,11 @@ export class SagaAdmin {
   }
 
   /**
-   * Активные (running, compensating), не двигавшиеся не меньше `olderThanMs`,
-   * старейшие первыми. Так видна сага, чья доставка ушла в DEAD на отказе
-   * инфраструктуры: в `stuckReport` её нет, а сама она не сдвинется никогда.
-   * Порог — больше самого долгого шага с паузами повтора: живой долгий шаг тоже
-   * «не двигается».
+   * Active ones (running, compensating) that have not moved for at least `olderThanMs`,
+   * oldest first. This shows a saga whose delivery went DEAD on an
+   * infrastructure failure: it is not in `stuckReport`, and it will never move by itself.
+   * The threshold must exceed the longest step with retry pauses: a live long step also
+   * "does not move".
    */
   public async stalledReport(
     olderThanMs: number,
@@ -94,15 +94,15 @@ export class SagaAdmin {
     patch: Readonly<Record<string, unknown>> | null,
   ): string | null {
     const keys = patch === null ? [] : Object.keys(patch);
-    // Пустая причина — её отсутствие, а не «отказ без описания» в журнале.
+    // An empty reason is its absence, not a "failure without a description" in the journal.
     const parts = [
       ...(note === null || note.trim().length === 0 ? [] : [note]),
-      ...(keys.length === 0 ? [] : [`контекст поправлен: ${keys.join(', ')}`]),
+      ...(keys.length === 0 ? [] : [`context patched: ${keys.join(', ')}`]),
     ];
     return parts.length === 0 ? null : sagaErrorText(parts.join('; '));
   }
 
-  /** Хук после фиксации; его отказ не ломает разбор. */
+  /** A hook after commit; its failure does not break the repair. */
   private _emit<K extends keyof SagaAdminMetrics>(
     kind: K,
     event: Parameters<NonNullable<SagaAdminMetrics[K]>>[0],
@@ -110,28 +110,28 @@ export class SagaAdmin {
     try {
       (this._deps.metrics?.[kind] as ((e: unknown) => void) | undefined)?.call(this._deps.metrics, event);
     } catch {
-      // Наблюдение не вправе ломать ручной разбор.
+      // Observation has no right to break a manual repair.
     }
   }
 
   /**
-   * Примет ли `retry`/`resolve` этот экземпляр сейчас (`stalledForMs` — порог
-   * замёрзшего): CLI проверяет это и без `--yes`, чтобы не обещать действие,
-   * которое откажет.
+   * Whether `retry`/`resolve` will accept this instance now (`stalledForMs` is the
+   * stalled threshold): the CLI checks this even without `--yes`, so as not to promise an action
+   * that will be refused.
    */
   public static eligible(instance: SagaInstance, now: Date, stalledForMs?: number): boolean {
     return SagaAdmin._eligible(instance, now, stalledForMs);
   }
 
   private static _eligible(instance: SagaInstance, now: Date, stalledForMs: number | undefined): boolean {
-    // Застрявший и вставший на DEAD сами не двигаются: порог простоя им не нужен.
+    // A stuck one and one stopped on DEAD do not move by themselves: they need no idle threshold.
     if (instance.status === SAGA_STATUS.stuck || instance.status === SAGA_STATUS.blocked) {
       return true;
     }
     if (stalledForMs === undefined || !SAGA_ACTIVE_STATUSES.includes(instance.status)) {
       return false;
     }
-    // Ждущий паузы повтора или таймера ответа не замёрз, пока срок не наступил.
+    // One waiting for a retry pause or a reply timer is not stalled until the due time comes.
     const lastMove = Math.max(instance.updatedAt.getTime(), instance.wakeAt?.getTime() ?? 0);
     return now.getTime() - lastMove >= durationMs('stalledForMs', stalledForMs);
   }
@@ -146,7 +146,7 @@ export class SagaAdmin {
       attempt: instance.attempt,
       failure: instance.failure,
       lastError: instance.lastError,
-      // Запись сделала реплика с часами впереди: простой не бывает отрицательным.
+      // The write was made by a replica with its clock ahead: idle time is never negative.
       stuckForMs: Math.max(
         0,
         now.getTime() - Math.max(instance.updatedAt.getTime(), instance.wakeAt?.getTime() ?? 0),
@@ -155,18 +155,18 @@ export class SagaAdmin {
   }
 
   /**
-   * Повторить застрявший экземпляр с того же шага: новое поколение (сообщения
-   * прошлого поколения больше не применяются), попытка 1, команда — в outbox
-   * той же транзакцией. `stuck` — повтор компенсации. `blocked` — шаг в той
-   * фазе, в которой экземпляр встал (из записи `delivery-dead` журнала), без
-   * порога простоя: экземпляр сам не двигается.
+   * Retry a stuck instance from the same step: a new generation (messages of the
+   * past generation are no longer applied), attempt 1, the command goes to the outbox
+   * in the same transaction. `stuck` retries the compensation. `blocked` retries the step in the
+   * phase in which the instance stopped (from the `delivery-dead` journal entry), without
+   * an idle threshold: the instance does not move by itself.
    *
-   * `stalledForMs` — повтор и ЗАМЁРЗШЕГО активного экземпляра (running или
-   * compensating, не двигался не меньше этого срока; см. `stalledReport`):
-   * доставка его команды могла уйти в DEAD (отказ инфраструктуры на каждой
-   * попытке), и сам экземпляр об этом не узнал. Шаг повторяется в своей фазе.
-   * Без опции, или экземпляр двигался недавно, — отказ: живой шаг иначе
-   * запустился бы второй раз параллельно.
+   * `stalledForMs` also retries a STALLED active instance (running or
+   * compensating, has not moved for at least this long; see `stalledReport`):
+   * the delivery of its command could have gone DEAD (an infrastructure failure on every
+   * attempt), and the instance itself did not learn of it. The step is retried in its phase.
+   * Without the option, or if the instance moved recently, it is refused: otherwise a live step
+   * would start a second time in parallel.
    */
   public async retry(
     id: string,
@@ -174,9 +174,9 @@ export class SagaAdmin {
     options: {
       readonly stalledForMs?: number;
       /**
-       * Поправка контекста перед повтором (поля поверх прежних): застряли на
-       * неверных бизнес-данных — повтор без поправки упадёт так же. Изменённые
-       * ключи — в журнал.
+       * A context patch before the retry (fields over the old ones): if it got stuck on
+       * wrong business data, a retry without a patch will fail the same way. The changed
+       * keys go to the journal.
        */
       readonly contextPatch?: object;
     } = {},
@@ -184,26 +184,26 @@ export class SagaAdmin {
     const patch =
       options.contextPatch === undefined
         ? null
-        : sagaOutput('contextPatch ручного повтора', options.contextPatch);
+        : sagaOutput('contextPatch of a manual retry', options.contextPatch);
     if (patch !== null && Object.keys(patch).length === 0) {
-      // Пустая поправка (и null) — не «без поправки»: в журнал и хук ушло бы «контекст поправлен».
-      throw new SagaConfigError('contextPatch', 'объект хотя бы с одним полем');
+      // An empty patch (and null) is not "no patch": the journal and the hook would get "context patched".
+      throw new SagaConfigError('contextPatch', 'an object with at least one field');
     }
-    // Тип команды знает только оркестратор: угаданный `saga.command` при своих
-    // eventTypes уходит в DEAD («нет обработчика»), а экземпляр навсегда
-    // остаётся compensating — вне отчёта о застрявших и вне повторов.
+    // Only the orchestrator knows the command type: a guessed `saga.command` with custom
+    // eventTypes goes DEAD ("no handler"), and the instance stays
+    // compensating forever, outside the stuck report and outside retries.
     const outbox = this._deps.outbox;
     if (outbox === undefined) {
       throw new SagaConfigError(
         'outbox',
-        'ручному повтору нужен outbox той же базы — в него пишется команда',
+        'a manual retry needs the outbox of the same database: the command is written to it',
       );
     }
     const eventType = this._deps.commandEventType;
     if (typeof eventType !== 'string' || eventType.length === 0) {
       throw new SagaConfigError(
         'commandEventType',
-        'ручному повтору нужен тип команды оркестратора (orchestrator.eventTypes.command)',
+        'a manual retry needs the orchestrator command type (orchestrator.eventTypes.command)',
       );
     }
     if (options.stalledForMs !== undefined) {
@@ -212,14 +212,14 @@ export class SagaAdmin {
     let retried = null as SagaInstance | null;
     await this._deps.transaction(async (tx) => {
       const instance = await this._store.lock(tx, id);
-      // Время — после ожидания строки: шаг, державший её, мог идти секундами.
-      // Отметка (updated_at, журнал) — не раньше последнего сдвига; срок
-      // команды — по своим часам: зажим перенёс бы в него часы реплики,
-      // ушедшей вперёд, и команда ждала бы, пока реальное время их догонит.
+      // The time is taken after waiting for the row: the step that held it could have run for seconds.
+      // The mark (updated_at, journal) is no earlier than the last move; the command due time
+      // is by our own clock: clamping would carry into it the clock of a replica
+      // that ran ahead, and the command would wait until real time caught up with it.
       const own = this._clock();
       const now = instance === null ? own : sagaTimeAfter(own, instance);
       if (instance === null || !SagaAdmin._eligible(instance, now, options.stalledForMs)) {
-        throw new SagaStateError(id, instance?.status ?? null, 'повтор');
+        throw new SagaStateError(id, instance?.status ?? null, 'retry');
       }
       retried = instance;
       const generation = integer('generation', instance.generation + 1, 1);
@@ -292,9 +292,9 @@ export class SagaAdmin {
   }
 
   /**
-   * Фаза, в которой повторить шаг: у `blocked` — где он встал (запись
-   * `delivery-dead` его поколения), у прочих — по состоянию. Записи нет
-   * (строку правили руками) — отказ: угаданная фаза запустила бы не то.
+   * The phase in which to retry the step: for `blocked`, where it stopped (the
+   * `delivery-dead` entry of its generation), for the others, by the state. No entry
+   * (the row was edited by hand): refused: a guessed phase would start the wrong thing.
    */
   private async _phaseOf(
     tx: Parameters<Parameters<SagaAdminDeps['transaction']>[0]>[0],
@@ -316,15 +316,15 @@ export class SagaAdmin {
       throw new SagaStateError(
         instance.id,
         instance.status,
-        'повтор (нет записи delivery-dead поколения — фаза неизвестна)',
+        'retry (no delivery-dead entry of the generation: the phase is unknown)',
       );
     }
     return entry.phase;
   }
 
   /**
-   * Пометить застрявший экземпляр разобранным вручную (`resolved`, конечное):
-   * причина обязательна — она остаётся в журнале.
+   * Mark a stuck instance as resolved by hand (`resolved`, final):
+   * the reason is required: it stays in the journal.
    */
   public async resolve(
     id: string,
@@ -332,7 +332,7 @@ export class SagaAdmin {
     options: { readonly stalledForMs?: number } = {},
   ): Promise<void> {
     if (typeof note !== 'string' || note.trim().length === 0) {
-      throw new SagaConfigError('note', 'причина разбора обязательна');
+      throw new SagaConfigError('note', 'the resolution reason is required');
     }
     if (options.stalledForMs !== undefined) {
       durationMs('stalledForMs', options.stalledForMs);
@@ -342,7 +342,7 @@ export class SagaAdmin {
       const instance = await this._store.lock(tx, id);
       const now = instance === null ? this._clock() : sagaTimeAfter(this._clock(), instance);
       if (instance === null || !SagaAdmin._eligible(instance, now, options.stalledForMs)) {
-        throw new SagaStateError(id, instance?.status ?? null, 'разбор');
+        throw new SagaStateError(id, instance?.status ?? null, 'resolve');
       }
       resolved = instance;
       await this._store.update(
@@ -382,12 +382,12 @@ export class SagaAdmin {
     }
   }
 
-  /** Удалить завершённые экземпляры (`completed`, `compensated`, `resolved`) старше `before`, до `limit`. */
+  /** Delete finished instances (`completed`, `compensated`, `resolved`) older than `before`, up to `limit`. */
   public async prune(before: Date, limit = 5_000): Promise<number> {
     sagaDate('before', before);
     const batch = integer('limit', limit, 1);
     if (batch > SAGA_LIMIT.listLimit) {
-      throw new SagaConfigError('limit', `не больше ${SAGA_LIMIT.listLimit} за вызов`);
+      throw new SagaConfigError('limit', `no more than ${SAGA_LIMIT.listLimit} per call`);
     }
     return await this._store.prune(this._deps.db, before, batch);
   }

@@ -1,13 +1,13 @@
 import type { SagaInstance } from '../types/saga-instance.type';
 
 /**
- * Ключ идемпотентности шага у участника и во внешних системах. Формат 2 —
- * `<sagaId>#<воплощение>:<фаза>:<номер шага>`: id саги можно занять снова
- * после `prune`, и без воплощения участник по своему ключу вернул бы ИСХОД
- * ПРЕЖНЕЙ саги (например, «списано» по уже возвращённому платежу). Формат 1
- * (`<sagaId>:<фаза>:<номер>`) — у экземпляров, начатых версией 0.1.0: их ключ
- * не меняется посреди жизни, иначе повтор шага после выкатки пришёл бы к
- * участнику под новым ключом и выполнился второй раз.
+ * The idempotency key of a step at the participant and in external systems. Format 2 is
+ * `<sagaId>#<incarnation>:<phase>:<step number>`: a saga id can be taken again
+ * after `prune`, and without the incarnation the participant would return by its key the OUTCOME
+ * OF THE PREVIOUS saga (for example, "charged" for an already refunded payment). Format 1
+ * (`<sagaId>:<phase>:<number>`) belongs to instances started by version 0.1.0: their key
+ * does not change in the middle of their life, otherwise a step retry after a rollout would come to the
+ * participant under a new key and be executed a second time.
  */
 export const sagaStepKey = (
   instance: Pick<SagaInstance, 'id' | 'incarnation'>,

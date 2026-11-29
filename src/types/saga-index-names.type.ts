@@ -1,27 +1,27 @@
 /**
- * Имена индексов и ограничений таблиц саги (`SagaTablesOptions.indexNames`).
- * Не заданное — производное от имени таблицы (`<экземпляры>_pkey`,
- * `<экземпляры>_status_updated_idx`, `<экземпляры>_created_idx`,
- * `<экземпляры>_status_move_idx`, `<экземпляры>_state_check`, `<журнал>_pkey`,
- * `<журнал>_saga_id_fkey`, `<журнал>_saga_idx`, `<журнал>_phase_check`).
+ * Index and constraint names of the saga tables (`SagaTablesOptions.indexNames`).
+ * One not given is derived from the table name (`<instances>_pkey`,
+ * `<instances>_status_updated_idx`, `<instances>_created_idx`,
+ * `<instances>_status_move_idx`, `<instances>_state_check`, `<journal>_pkey`,
+ * `<journal>_saga_id_fkey`, `<journal>_saga_idx`, `<journal>_phase_check`).
  */
 export interface SagaIndexNames {
-  /** Первичный ключ экземпляров (ограничение и его индекс). */
+  /** The instances primary key (the constraint and its index). */
   readonly instancesPkey: string;
-  /** Индекс экземпляров по `(status, updated_at)`. */
+  /** The instances index on `(status, updated_at)`. */
   readonly instancesStatusIdx: string;
-  /** Индекс экземпляров по `created_at`. */
+  /** The instances index on `created_at`. */
   readonly instancesCreatedIdx: string;
-  /** Индекс экземпляров по `(status, последнее движение, id)`: замёрзшие и сторож. */
+  /** The instances index on `(status, last move, id)`: the stalled queries and the watch. */
   readonly instancesMoveIdx: string;
-  /** CHECK экземпляров: статус, `step_index >= 0`, `attempt >= 1`, `generation >= 0`. */
+  /** The instances CHECK: status, `step_index >= 0`, `attempt >= 1`, `generation >= 0`. */
   readonly instancesStateCheck: string;
-  /** Первичный ключ журнала (ограничение и его индекс). */
+  /** The journal primary key (the constraint and its index). */
   readonly journalPkey: string;
-  /** Внешний ключ журнала на экземпляр. */
+  /** The journal foreign key to the instance. */
   readonly journalSagaFkey: string;
-  /** Индекс журнала по `(saga_id, id)`. */
+  /** The journal index on `(saga_id, id)`. */
   readonly journalSagaIdx: string;
-  /** CHECK журнала: фаза известная или NULL. */
+  /** The journal CHECK: a known phase or NULL. */
   readonly journalPhaseCheck: string;
 }

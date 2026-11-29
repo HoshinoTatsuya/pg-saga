@@ -7,19 +7,19 @@ import type { SagaReply } from '../types/saga-reply.type';
 import type { SagaStepFacts } from '../types/saga-step-facts.type';
 
 /**
- * Запись `late-reply` для УСПЕХА, которого экземпляр уже не ждёт, — или `null`.
+ * A `late-reply` entry for a SUCCESS the instance no longer waits for, or `null`.
  *
- * Поздний успех — событие, когда эффект у участника есть, а сага его не учла:
- * команда этой попытки и поколения действительно уходила (`dispatched`), а шаг
- * в этой фазе не выполнен НИ ОДНОЙ попыткой (`done` ложно). Тогда это успех
- * шага после начала отката (компенсация могла дойти до участника раньше),
- * успех компенсации у застрявшего (ручной возврат был бы вторым) или успех
- * поколения до ручного повтора. Иначе — не событие: дубль шага, уже
- * пройденного другой попыткой или поколением, у идущей, откатанной или
- * завершённой саги (участник по `stepKey` вернул тот же исход), и ответ на
- * команду, которой не было (компенсация у идущей или завершённой саги).
+ * A late success is an event when the participant has the effect but the saga did not account for it:
+ * the command of this attempt and generation really was sent (`dispatched`), and the step
+ * in this phase was not done by ANY attempt (`done` is false). Then it is a success of the
+ * step after the rollback began (the compensation could have reached the participant earlier),
+ * a compensation success of a stuck one (a manual refund would be the second one) or a success of a
+ * generation before a manual retry. Otherwise it is not an event: a duplicate of a step already
+ * passed by another attempt or generation, of a running, rolled-back or
+ * finished saga (the participant returned the same outcome by `stepKey`), and a reply to a
+ * command that never existed (a compensation of a running or finished saga).
  *
- * Сообщение чужого воплощения сюда не доходит: его отсекает сверка id.
+ * A message of another incarnation does not get here: the id check cuts it off.
  */
 export const sagaLateReply = (
   instance: SagaInstance,
@@ -41,14 +41,14 @@ export const sagaLateReply = (
     generation: reply.generation,
     detail:
       reply.phase === SAGA_PHASE.compensate
-        ? `компенсация выполнена участником после того, как её перестали ждать; состояние экземпляра — ${instance.status}`
+        ? `the compensation was done by the participant after it was no longer awaited; instance state: ${instance.status}`
         : rolledBack
-          ? `успех шага после начала отката; состояние экземпляра — ${instance.status}`
+          ? `step success after the rollback began; instance state: ${instance.status}`
           : instance.status === SAGA_STATUS.resolved
-            ? // Разобран вручную — из отката (stuck) или замёрзшим (running): «после отката» неверно для второго.
-              'успех шага после ручного разбора экземпляра (resolved): эффект у участника есть, а сага его не учла'
+            ? // Resolved by hand, from a rollback (stuck) or stalled (running): "after the rollback" is wrong for the second.
+              'step success after the instance was resolved by hand (resolved): the participant has the effect but the saga did not account for it'
             : reply.generation < instance.generation
-              ? `успех поколения ${reply.generation} после ручного повтора (поколение ${instance.generation})`
-              : `успех попытки ${reply.attempt}, которой экземпляр не ждёт; состояние экземпляра — ${instance.status}`,
+              ? `success of generation ${reply.generation} after a manual retry (generation ${instance.generation})`
+              : `success of attempt ${reply.attempt}, which the instance does not wait for; instance state: ${instance.status}`,
   };
 };

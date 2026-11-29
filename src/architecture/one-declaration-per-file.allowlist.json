@@ -1,26 +1,26 @@
 {
   "src/testing/billing-participant.ts": {
     "count": 5,
-    "reason": "фикстура набора (участник удалённого шага и его сага): в сборку не входит (tsconfig.build исключает testing), читается целиком рядом со спеками"
+    "reason": "a suite fixture (a remote step participant and its saga): not part of the build (tsconfig.build excludes testing), read as a whole next to the specs"
   },
   "src/testing/legacy-v010.ts": {
     "count": 2,
-    "reason": "фикстура смешанного флота (разбор команды участником версии 0.1.0 и экземпляр, начатый ею): в сборку не входит (tsconfig.build исключает testing), читается целиком рядом со спеками"
+    "reason": "a mixed-fleet fixture (command parsing by a version 0.1.0 participant and an instance started by it): not part of the build (tsconfig.build excludes testing), read as a whole next to the specs"
   },
   "src/testing/saga-consumer-types.ts": {
     "count": 25,
-    "reason": "типовая проба потребителя для saga-context-types.spec: каждый случай использования API — своя декларация, файл компилируется tsc целиком; в сборку не входит (tsconfig.build исключает testing)"
+    "reason": "a consumer type probe for saga-context-types.spec: every API use case is its own declaration, the file is compiled by tsc as a whole; not part of the build (tsconfig.build excludes testing)"
   },
   "src/testing/saga-rig.ts": {
     "count": 10,
-    "reason": "фикстура набора (реплика, часы, прокачка релея и чтение результатов): в сборку не входит, читается целиком рядом со спеками"
+    "reason": "a suite fixture (a replica, clocks, relay pumping and reading results): not part of the build, read as a whole next to the specs"
   },
   "src/testing/saga-test-database.ts": {
     "count": 10,
-    "reason": "фикстура набора (база под ролью без суперправ, схема, ожидание блокировок): в сборку не входит, читается целиком рядом со спеками"
+    "reason": "a suite fixture (a database under a role without superuser rights, the schema, waiting for locks): not part of the build, read as a whole next to the specs"
   },
   "src/testing/test-sagas.ts": {
     "count": 5,
-    "reason": "фикстура набора (сага из четырёх шагов со сценарием отказов): в сборку не входит, читается целиком рядом со спеками"
+    "reason": "a suite fixture (a four-step saga with a failure scenario): not part of the build, read as a whole next to the specs"
   }
 }

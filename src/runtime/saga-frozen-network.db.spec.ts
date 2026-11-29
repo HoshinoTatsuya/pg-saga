@@ -21,20 +21,20 @@ import {
 import { SagaOrchestrator } from './saga-orchestrator';
 import { sagaTransactionRunner } from './saga-transaction-runner';
 
-/** Потолок доставки релея в наборе — он же потолок простоя транзакции оркестратора. */
+/** The relay delivery ceiling in the suite, which is also the orchestrator transaction idle ceiling. */
 const DELIVERY_MS = 5_000;
 const LOCK_MS = 1_000;
 const TABLES = { instances: TEST_TABLES.instances, journal: TEST_TABLES.journal };
 
 /**
- * Замёрзшая сеть реплики посреди шага (FaultProxy: байты не идут, сокеты
- * открыты). Клиент отпускает соединение по своим таймаутам, а сервер этого не
- * видит: сессия стоит «idle in transaction» с блокировкой строки экземпляра и
- * ключом inbox. Отпускает её только потолок простоя транзакции, который
- * оркестратор ставит равным потолку доставки релея, — и он же не обрывает
- * ЗАКОННЫЙ шаг, ждущий между своими запросами.
+ * A frozen replica network in the middle of a step (FaultProxy: bytes do not flow, the sockets are
+ * open). The client releases the connection by its own timeouts, but the server does not
+ * see this: the session stays "idle in transaction" with the instance row lock and
+ * the inbox key. Only the transaction idle ceiling releases it, which the
+ * orchestrator sets equal to the relay delivery ceiling, and it also does not cut
+ * a LEGITIMATE step waiting between its own queries.
  */
-describeDb('SagaOrchestrator: замёрзшая сеть и простой транзакции', () => {
+describeDb('SagaOrchestrator: a frozen network and transaction idle time', () => {
   let database: TestDatabase;
   let clock: TestClock;
 
@@ -52,7 +52,7 @@ describeDb('SagaOrchestrator: замёрзшая сеть и простой тр
     clock = { now: new Date(START) };
   });
 
-  /** Оркестратор со СВОЕЙ транзакцией (без `deps.transaction`) и релей над пулом. */
+  /** An orchestrator with ITS OWN transaction (without `deps.transaction`) and a relay over the pool. */
   const replicaOn = (pool: Pool, definitions: ReturnType<typeof holdSaga>[]) => {
     const db = drizzle(pool);
     const outbox = new OutboxStore(db, { table: TEST_TABLES.outbox, deliveryTimeoutMs: DELIVERY_MS });
@@ -80,7 +80,7 @@ describeDb('SagaOrchestrator: замёрзшая сеть и простой тр
     return { db, outbox, orchestrator, relay, admin };
   };
 
-  /** Шаг: запрос, затем ожидание вне базы `idleMs` (простой транзакции), затем запрос. */
+  /** A step: a query, then a wait outside the database for `idleMs` (transaction idle time), then a query. */
   const holdSaga = (name: string, idleMs: number, timeoutMs: number, entered: () => void = () => undefined) =>
     defineSaga<{ orderId: string }>(name, { version: 1 })
       .step('hold', {
@@ -105,7 +105,7 @@ describeDb('SagaOrchestrator: замёрзшая сеть и простой тр
       replica.orchestrator.start(tx, definition, { id, input: { orderId: '1' } }),
     );
 
-  it('сеть реплики замёрзла посреди шага: строка экземпляра отпущена по простою, отмена проходит, пока сеть стоит', async () => {
+  it('the replica network froze in the middle of a step: the instance row is released by the idle ceiling, a cancellation goes through while the network is down', async () => {
     const url = new URL(database.url);
     const proxy = await FaultProxy.start({ host: url.hostname, port: Number(url.port) });
     url.hostname = proxy.host;
@@ -116,8 +116,8 @@ describeDb('SagaOrchestrator: замёрзшая сеть и простой тр
     const inStep = new Promise<void>((resolve) => {
       entered = resolve;
     });
-    // Шаг дольше своего потолка: клиент бросит его по таймауту, но ROLLBACK
-    // через замёрзшую сеть до сервера не дойдёт.
+    // The step is longer than its ceiling: the client abandons it by the timeout, but ROLLBACK
+    // will not reach the server through the frozen network.
     const definition = holdSaga('frozen', 60_000, 1_500, () => entered());
     const healthy = replicaOn(database.pool, [definition]);
     const flaky = replicaOn(frozenPool, [definition]);
@@ -127,13 +127,13 @@ describeDb('SagaOrchestrator: замёрзшая сеть и простой тр
       await inStep;
       proxy.freeze();
       const passedBeforeFreeze = proxy.stats().bytesToUpstream + proxy.stats().bytesToClient;
-      // Отмена из приложения — в своей транзакции с ожиданием блокировки 1 с;
-      // попыток с запасом на потолок простоя (5 с) и потолок ROLLBACK клиента.
+      // A cancellation from the application, in its own transaction with a 1 s lock wait;
+      // attempts with a margin for the idle ceiling (5 s) and the client ROLLBACK ceiling.
       const attempts: string[] = [];
       for (let attempt = 0; attempt < 10 && !attempts.at(-1)?.startsWith('cancel'); attempt += 1) {
         attempts.push(
           await sagaTransactionRunner(healthy.db, { lockTimeoutMs: LOCK_MS })((tx) =>
-            healthy.orchestrator.cancel(tx, 'z-1', 'клиент передумал'),
+            healthy.orchestrator.cancel(tx, 'z-1', 'the customer changed their mind'),
           ).then(
             (result) => `cancel ${result.status}`,
             (error: { code?: string; cause?: { code?: string } }) =>
@@ -145,7 +145,7 @@ describeDb('SagaOrchestrator: замёрзшая сеть и простой тр
         `SELECT count(*)::int AS n FROM pg_stat_activity
           WHERE datname = current_database() AND state LIKE 'idle in transaction%'`,
       );
-      // Сеть всё ещё стоит: отмену отпустил сервер, а не оттаявший клиент.
+      // The network is still down: the cancellation was released by the server, not by a thawed client.
       expect({
         cancelled: attempts.at(-1),
         bytesSinceFreeze: proxy.stats().bytesToUpstream + proxy.stats().bytesToClient - passedBeforeFreeze,
@@ -155,7 +155,7 @@ describeDb('SagaOrchestrator: замёрзшая сеть и простой тр
         bytesSinceFreeze: 0,
         idleInTransaction: 0,
       });
-      // Выборка не выродилась: строку держали — первые попытки отказали ожиданием блокировки.
+      // The sample did not degenerate: the row was held: the first attempts failed on the lock wait.
       expect(attempts[0]).toBe('fail 55P03');
       proxy.thaw();
       const limit = new AbortController();
@@ -167,7 +167,7 @@ describeDb('SagaOrchestrator: замёрзшая сеть и простой тр
       expect((await healthy.admin.show('z-1'))?.instance.status).toBe(SAGA_STATUS.compensated);
     } finally {
       proxy.thaw();
-      // Клиент, застрявший в доставке, может не вернуться в пул: уборка — с потолком.
+      // A client stuck in a delivery may not return to the pool: the cleanup has a ceiling.
       const ended = new AbortController();
       await Promise.race([
         frozenPool.end().catch(() => undefined),
@@ -178,8 +178,8 @@ describeDb('SagaOrchestrator: замёрзшая сеть и простой тр
     }
   }, 60_000);
 
-  it('двойник: законный шаг, ждущий между своими запросами дольше ожидания блокировки, — не обрывается', async () => {
-    // Простой 1,5 с при потолке шага 1,8 с, потолке простоя (= доставки) 5 с.
+  it('counterpart: a legitimate step waiting between its own queries longer than the lock wait is not cut', async () => {
+    // An idle time of 1.5 s with a step ceiling of 1.8 s and an idle (= delivery) ceiling of 5 s.
     const definition = holdSaga('patient', 1_500, 1_800);
     const replica = replicaOn(database.pool, [definition]);
     await startOn(replica, definition, 'p-1');
@@ -191,7 +191,7 @@ describeDb('SagaOrchestrator: замёрзшая сеть и простой тр
     });
   }, 30_000);
 
-  it('register: локальный шаг не короче потолка простоя транзакции своего раннера — отказ на старте', () => {
+  it('register: a local step no shorter than the transaction idle ceiling of its runner is refused at startup', () => {
     const db = drizzle(database.pool);
     const orchestrator = new SagaOrchestrator({
       db,
@@ -201,7 +201,7 @@ describeDb('SagaOrchestrator: замёрзшая сеть и простой тр
       transaction: sagaTransactionRunner(db, { idleInTransactionTimeoutMs: 20_000 }),
     });
     expect(() => orchestrator.register(holdSaga('long', 0, 30_000))).toThrow(SagaConfigError);
-    // Двойник: шаг короче потолка простоя — принят.
+    // The counterpart: a step shorter than the idle ceiling is accepted.
     expect(() => orchestrator.register(holdSaga('short', 0, 15_000))).not.toThrow();
   });
 });

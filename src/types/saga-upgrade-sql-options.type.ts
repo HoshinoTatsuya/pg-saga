@@ -1,27 +1,27 @@
 import type { SagaEventTypes } from './saga-event-types.type';
 import type { SagaIndexNames } from './saga-index-names.type';
 
-/** Таблицы и типы событий для `sagaUpgradeSql`. */
+/** Tables and event types for `sagaUpgradeSql`. */
 export interface SagaUpgradeSqlOptions {
-  /** Таблица экземпляров саги. */
+  /** The saga instances table. */
   readonly instances: string;
-  /** Журнал саги: его CHECK фазы доводится тоже. */
+  /** The saga journal: its phase CHECK is upgraded too. */
   readonly journal: string;
-  /** Свои имена индексов и ограничений — те же, что у `sagaTablesSql`. */
+  /** Own index and constraint names, the same as for `sagaTablesSql`. */
   readonly indexNames?: Partial<SagaIndexNames>;
-  /** Таблица outbox, в которую пишет оркестратор. */
+  /** The outbox table the orchestrator writes to. */
   readonly outbox: string;
-  /** Схема таблиц саги (по умолчанию — `search_path`). */
+  /** The schema of the saga tables (`search_path` by default). */
   readonly schema?: string;
-  /** Схема outbox; по умолчанию — `schema`. */
+  /** The outbox schema; `schema` by default. */
   readonly outboxSchema?: string;
-  /** Свои типы событий оркестратора (`deps.eventTypes`), если заданы. */
+  /** Own orchestrator event types (`deps.eventTypes`), if set. */
   readonly eventTypes?: Partial<SagaEventTypes>;
   /**
-   * Outbox со временем БЕЗ зоны (`OUTBOX_TIMESTAMP.naiveLocal`): зона процесса,
-   * который его пишет (`Europe/Moscow`). Без неё время outbox считается
-   * `timestamp with time zone` — для колонки без зоны Postgres тогда толкует
-   * её значение в зоне СЕССИИ, и срок сдвигается на разницу зон.
+   * An outbox with time WITHOUT a zone (`OUTBOX_TIMESTAMP.naiveLocal`): the time zone of the process
+   * that writes it (`Europe/Moscow`). Without it the outbox time is treated as
+   * `timestamp with time zone`: for a column without a zone Postgres then interprets
+   * its value in the SESSION time zone, and the due time shifts by the zone difference.
    */
   readonly outboxNaiveTimeZone?: string;
 }

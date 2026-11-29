@@ -3,10 +3,10 @@ import { deterministicId } from './deterministic-id';
 import { sagaMessageKeyText } from './saga-message-key-text';
 
 /**
- * id сообщений саги — детерминированные от (экземпляр, воплощение, поколение,
- * фаза, шаг, попытка): команда исполнителю, команда удалённому участнику, таймер ответа
- * и ответ участника, записанный в тот же outbox. Разные виды — разные id и
- * разные ключи inbox.
+ * Saga message ids are deterministic from (instance, incarnation, generation,
+ * phase, step, attempt): a command to the executor, a command to a remote participant, a reply timer
+ * and a participant reply written to the same outbox. Different kinds have different ids and
+ * different inbox keys.
  */
 export const sagaMessageId = {
   command: (key: SagaMessageKey): string => deterministicId(sagaMessageKeyText('command', key)),

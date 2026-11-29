@@ -1,13 +1,13 @@
-/** Что получает построитель команды удалённого шага. */
+/** What the command builder of a remote step receives. */
 export interface SagaRemoteArgs<Ctx> {
   readonly context: Readonly<Ctx>;
   readonly sagaId: string;
-  /** Ключ идемпотентности шага у участника — один во всех попытках (см. `SagaStepArgs.stepKey`). */
+  /** The idempotency key of the step at the participant, the same in all attempts (see `SagaStepArgs.stepKey`). */
   readonly stepKey: string;
   /**
-   * Ключ ВЫПОЛНЕНИЯ шага (в фазе выполнения равен `stepKey`): построитель
-   * компенсации передаёт его участнику, чтобы отмена нашла операцию, чей исход
-   * оркестратору неизвестен (таймаут ответа).
+   * The EXECUTION key of the step (in the execution phase it equals `stepKey`): the compensation
+   * builder passes it to the participant so that the cancellation finds the operation whose outcome
+   * the orchestrator does not know (a reply timeout).
    */
   readonly executeStepKey: string;
   readonly attempt: number;

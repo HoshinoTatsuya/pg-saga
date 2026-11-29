@@ -2,9 +2,9 @@ import type { SagaRunnerLimits } from '../types/saga-runner-limits.type';
 import type { SagaTransactionRunner } from '../types/saga-transaction-runner.type';
 
 /**
- * Потолки раннеров, построенных `sagaTransactionRunner`: `register` сверяет
- * локальные шаги с тем, что раннер РЕАЛЬНО применяет (ожидание строки,
- * ROLLBACK, простой транзакции). Своя обёртка (`deps.transaction`) сюда не
- * попадает — её потолки берутся из настроек оркестратора.
+ * The ceilings of runners built by `sagaTransactionRunner`: `register` checks
+ * local steps against what the runner REALLY applies (the row wait,
+ * ROLLBACK, transaction idle time). An own wrapper (`deps.transaction`) does not get
+ * here: its ceilings come from the orchestrator settings.
  */
 export const sagaRunnerLimits = new WeakMap<SagaTransactionRunner, SagaRunnerLimits>();

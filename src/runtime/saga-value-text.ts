@@ -1,10 +1,10 @@
 /**
- * Значение → строка для текста отказа, и тогда, когда `String()` бросает:
- * объект без прототипа (`Object.create(null)`), сломанный `toString`, Proxy с
- * бросающими ловушками. Иначе отказ с причиной превращался бы в TypeError
- * «Cannot convert object to primitive value» — и там, где текст пишется в
- * журнал отказа шага, отказ не записывался бы вовсе: доставка повторялась бы
- * до DEAD, а экземпляр оставался running.
+ * A value → a string for a failure text, also when `String()` throws:
+ * an object without a prototype (`Object.create(null)`), a broken `toString`, a Proxy with
+ * throwing traps. Otherwise a refusal with a reason would turn into a TypeError
+ * "Cannot convert object to primitive value", and where the text is written to the
+ * step failure journal, the failure would not be recorded at all: the delivery would be retried
+ * until DEAD, and the instance would stay running.
  */
 export const sagaValueText = (value: unknown): string => {
   try {
@@ -13,7 +13,7 @@ export const sagaValueText = (value: unknown): string => {
     try {
       return Object.prototype.toString.call(value);
     } catch {
-      return '[значение не преобразуется в текст]';
+      return '[the value cannot be converted to text]';
     }
   }
 };

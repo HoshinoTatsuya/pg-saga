@@ -13,10 +13,10 @@ import { sagaFencedTransaction } from './saga-fenced-transaction';
 import { SagaOrchestrator } from './saga-orchestrator';
 import { sagaOutput } from './saga-output';
 
-/** База, к которой обращаться нельзя: проверка обязана отказать ДО запроса. */
+/** A database that must not be touched: the check must refuse BEFORE the query. */
 const untouchable = {
   execute: async () => {
-    throw new Error('запрос до проверки входа');
+    throw new Error('a query before the input check');
   },
   rollback: () => {
     throw new Error('rollback');
@@ -34,7 +34,7 @@ const orchestrator = (): SagaOrchestrator =>
     inbox: { once: async () => ({ processed: false }) },
     tables: { instances: 'i', journal: 'j' },
     transaction: async () => {
-      throw new Error('транзакций в этой спеке нет');
+      throw new Error('there are no transactions in this spec');
     },
   } as unknown as SagaOrchestratorDeps).register(definition);
 
@@ -42,7 +42,7 @@ const admin = (): SagaAdmin =>
   new SagaAdmin({
     db: untouchable,
     transaction: async () => {
-      throw new Error('транзакция до проверки входа');
+      throw new Error('a transaction before the input check');
     },
     outbox: { enqueue: async () => undefined } as never,
     tables: { instances: 'i', journal: 'j' },
@@ -61,28 +61,28 @@ const META = {
   stepKey: 's:execute:0',
 };
 
-describe('вход вызывающего — отказ с именем поля до записи (S1.4, S1.6)', () => {
+describe('the caller input: refused with the field name before the write (S1.4, S1.6)', () => {
   it.each([
-    ['id с NUL', { id: 'a\u0000b', input: { n: 1 } }, undefined],
-    ['id с непарным суррогатом', { id: 'a\ud800', input: { n: 1 } }, undefined],
-    ['вход null', { id: 'a', input: null }, undefined],
-    ['вход — массив', { id: 'a', input: [1] }, undefined],
-    ['момент старта — Invalid Date', { id: 'a', input: { n: 1 } }, new Date(Number.NaN)],
+    ['an id with NUL', { id: 'a\u0000b', input: { n: 1 } }, undefined],
+    ['an id with a lone surrogate', { id: 'a\ud800', input: { n: 1 } }, undefined],
+    ['the input is null', { id: 'a', input: null }, undefined],
+    ['the input is an array', { id: 'a', input: [1] }, undefined],
+    ['the start moment is an Invalid Date', { id: 'a', input: { n: 1 } }, new Date(Number.NaN)],
   ] as const)('start: %s — SagaConfigError', async (_name, args, now) => {
     await expect(
       orchestrator().start(untouchable as never, definition, args as never, now as never),
     ).rejects.toBeInstanceOf(SagaConfigError);
   });
 
-  it('cancel: момент отмены — Invalid Date или не Date — SagaConfigError до блокировки строки', async () => {
+  it('cancel: a cancellation moment that is an Invalid Date or not a Date: SagaConfigError before the row lock', async () => {
     for (const at of [new Date(Number.NaN), '2026-11-01' as never]) {
-      await expect(orchestrator().cancel(untouchable as never, 'a', 'причина', at)).rejects.toBeInstanceOf(
+      await expect(orchestrator().cancel(untouchable as never, 'a', 'a reason', at)).rejects.toBeInstanceOf(
         SagaConfigError,
       );
     }
   });
 
-  it('SagaAdmin: prune с Invalid Date и сверх потолка пачки, list с Invalid Date, пустая поправка — отказ до запроса', async () => {
+  it('SagaAdmin: prune with an Invalid Date and above the batch ceiling, list with an Invalid Date, an empty patch: refused before the query', async () => {
     await expect(admin().prune(new Date(Number.NaN))).rejects.toBeInstanceOf(SagaConfigError);
     await expect(admin().prune(new Date(), 10_001)).rejects.toBeInstanceOf(SagaConfigError);
     await expect(admin().list({ updatedBefore: new Date(Number.NaN) })).rejects.toBeInstanceOf(
@@ -100,16 +100,16 @@ describe('вход вызывающего — отказ с именем пол�
     }
   });
 
-  it('Date из другого контекста (vm) принимается как момент', async () => {
+  it('a Date from another realm (vm) is accepted as a moment', async () => {
     const foreign = runInNewContext('new Date("2026-11-01T00:00:00Z")') as Date;
     expect(foreign instanceof Date).toBe(false);
-    // Отказ — уже от базы (её трогать нельзя), а не проверки момента.
-    await expect(admin().prune(foreign)).rejects.toThrow('запрос до проверки входа');
+    // The refusal now comes from the database (it must not be touched), not from the moment check.
+    await expect(admin().prune(foreign)).rejects.toThrow('a query before the input check');
   });
 });
 
-describe('мелкие пробелы проверок', () => {
-  it('S3.1: RegExp, буферы, типизированные массивы, WeakRef — отказ шага, а не молчаливый {} или ключи «0»…', () => {
+describe('small gaps in the checks', () => {
+  it('S3.1: RegExp, buffers, typed arrays, WeakRef: a step failure, not a silent {} or keys "0"…', () => {
     for (const bad of [
       { re: /x/ },
       { buffer: new ArrayBuffer(2) },
@@ -118,19 +118,19 @@ describe('мелкие пробелы проверок', () => {
       { view: new DataView(new ArrayBuffer(2)) },
       { ref: new WeakRef({}) },
     ]) {
-      expect(() => sagaOutput('шаг', bad)).toThrow(SagaPayloadError);
+      expect(() => sagaOutput('step', bad)).toThrow(SagaPayloadError);
     }
-    // Двойник: Buffer несёт свой toJSON ({ type, data }) — данные не теряются.
-    expect(sagaOutput('шаг', { b: Buffer.from([1]) })).toEqual({ b: { type: 'Buffer', data: [1] } });
+    // The counterpart: a Buffer carries its own toJSON ({ type, data }): the data is not lost.
+    expect(sagaOutput('step', { b: Buffer.from([1]) })).toEqual({ b: { type: 'Buffer', data: [1] } });
   });
 
-  it('S6.3: повтор имени шага в определении мимо построителя — отказ register', () => {
+  it('S6.3: a repeated step name in a definition past the builder: register refuses', () => {
     const [step] = definition.steps;
     const twice = { ...definition, name: 'twice', steps: [step, step] };
-    expect(() => orchestrator().register(twice as never)).toThrow(/имя шага повторяется/);
+    expect(() => orchestrator().register(twice as never)).toThrow(/the step name is repeated/);
   });
 
-  it('S6.7: источник случайности отдал NaN или Infinity — пауза из середины, а не NaN', () => {
+  it('S6.7: the randomness source returned NaN or Infinity: the pause is from the middle, not NaN', () => {
     const retry = { maxAttempts: 3, backoffMs: 100, maxBackoffMs: 1_000 };
     expect(
       [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY].map((v) =>
@@ -139,31 +139,31 @@ describe('мелкие пробелы проверок', () => {
     ).toEqual([75, 75, 75]);
   });
 
-  it('S6.9: версия саги в команде участнику сверх int4 — отказ разбора', () => {
+  it('S6.9: a saga version in a command to a participant above int4: a parse failure', () => {
     expect(() => parseSagaCommand({ sagaCommand: { ...META, version: 2 ** 31 }, data: {} })).toThrow(
       SagaPayloadError,
     );
     expect(() =>
       parseSagaCommand({ sagaCommand: { ...META, version: 2 ** 31 - 1 }, data: {} }),
     ).not.toThrow();
-    expect(() => parseSagaCommand([{ sagaCommand: META }])).toThrow(/нет sagaCommand/);
+    expect(() => parseSagaCommand([{ sagaCommand: META }])).toThrow(/no sagaCommand/);
   });
 
-  it('S6.5: проверка события outbox, завёрнутая в cause, и из другого контекста — детерминированный отказ', () => {
-    const validation = new RangeError('outbox: payload больше maxPayloadBytes');
-    expect(sagaEnqueueRejected(new Error('своя обёртка', { cause: validation }))).toBe(true);
-    const foreign = runInNewContext('new TypeError("outbox.enqueue: NUL в payload")') as unknown;
+  it('S6.5: an outbox event check wrapped in cause, and one from another realm: a deterministic failure', () => {
+    const validation = new RangeError('outbox: payload larger than maxPayloadBytes');
+    expect(sagaEnqueueRejected(new Error('an own wrapper', { cause: validation }))).toBe(true);
+    const foreign = runInNewContext('new TypeError("outbox.enqueue: NUL in payload")') as unknown;
     expect(foreign instanceof TypeError).toBe(false);
     expect(sagaEnqueueRejected(foreign)).toBe(true);
-    // Двойник: рядом отказ базы — повторит доставка.
-    const withDatabase = Object.assign(new Error('отказ базы', { cause: validation }), {
+    // The counterpart: a database failure next to it: the delivery will retry.
+    const withDatabase = Object.assign(new Error('database failure', { cause: validation }), {
       name: 'OutboxDatabaseError',
     });
     expect(sagaEnqueueRejected(withDatabase)).toBe(false);
-    expect(sagaEnqueueRejected(new Error('обёртка', { cause: new TypeError('Cannot read x') }))).toBe(false);
+    expect(sagaEnqueueRejected(new Error('wrapper', { cause: new TypeError('Cannot read x') }))).toBe(false);
   });
 
-  it('S6.4: транзакция с приватными полями (#x) — геттеры и методы работают через ограду', async () => {
+  it('S6.4: a transaction with private fields (#x): getters and methods work through the fence', async () => {
     class OwnTransaction {
       #rows = ['r'];
 
@@ -183,12 +183,14 @@ describe('мелкие пробелы проверок', () => {
     expect(fence.tx.size).toBe(1);
     expect(await fence.tx.execute()).toEqual({ rows: ['r'] });
     fence.close();
-    expect(() => fence.tx.size).toThrow(/после своего конца/);
+    expect(() => fence.tx.size).toThrow(/after its end/);
   });
 
-  it('S3.3: Invalid Date из другого контекста — понятный отказ; верная дата оттуда — разбирается', () => {
+  it('S3.3: an Invalid Date from another realm: a clear refusal; a correct date from there is parsed', () => {
     const invalid = runInNewContext('new Date(NaN)') as unknown;
-    expect(() => decodeTimestamp(invalid)).toThrow(/время из базы не разобрано: Invalid Date/);
+    expect(() => decodeTimestamp(invalid)).toThrow(
+      /the time from the database could not be parsed: Invalid Date/,
+    );
     const valid = runInNewContext('new Date("2026-11-01T12:00:00.000Z")') as unknown;
     expect(decodeTimestamp(valid).toISOString()).toBe('2026-11-01T12:00:00.000Z');
   });

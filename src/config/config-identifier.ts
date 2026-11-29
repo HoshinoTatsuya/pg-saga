@@ -3,15 +3,15 @@ import { SagaConfigError } from '../errors/saga-config.error';
 import { sagaValueText } from '../runtime/saga-value-text';
 
 /**
- * Имя объекта Postgres: `[a-z_][a-z0-9_]*` и не длиннее 63 байт — длиннее
- * сервер обрезал бы молча, и производные имена индексов совпали бы.
+ * A Postgres object name: `[a-z_][a-z0-9_]*` and no longer than 63 bytes: a longer one
+ * the server would silently truncate, and the derived index names would coincide.
  */
 export const identifier = (field: string, value: unknown): string => {
   if (typeof value !== 'string' || !/^[a-z_][a-z0-9_]*$/.test(value)) {
-    throw new SagaConfigError(field, `имя [a-z_][a-z0-9_]*, получено ${sagaValueText(value)}`);
+    throw new SagaConfigError(field, `a name [a-z_][a-z0-9_]*, got ${sagaValueText(value)}`);
   }
   if (Buffer.byteLength(value) > SAGA_LIMIT.identifierBytes) {
-    throw new SagaConfigError(field, `длиннее ${SAGA_LIMIT.identifierBytes} байт: ${value}`);
+    throw new SagaConfigError(field, `longer than ${SAGA_LIMIT.identifierBytes} bytes: ${value}`);
   }
   return value;
 };

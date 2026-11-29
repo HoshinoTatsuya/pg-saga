@@ -1,17 +1,17 @@
 import type { SagaKnownKeys } from './saga-known-keys.type';
 
 /**
- * Контекст после шага: поля выхода шага ПЕРЕКРЫВАЮТ одноимённые прежние — так
- * же, как `{ ...context, ...output }` в рантайме. Пересечение `Ctx & Out`
- * схлопывало контекст в `never`, если шаг менял тип поля (`status: 'new'` →
- * `'paid'`), и следующий шаг не компилировался.
+ * The context after a step: the fields of the step output OVERRIDE the previous ones with the same name, the
+ * same way as `{ ...context, ...output }` at runtime. The intersection `Ctx & Out`
+ * collapsed the context to `never` if a step changed a field type (`status: 'new'` →
+ * `'paid'`), and the next step did not compile.
  *
- * Дистрибутивно по вариантам входа и выхода: `Omit` над объединением оставляет
- * только общие поля, и вход-объединение (`{ kind: 'retail'; sku } | { kind:
- * 'b2b'; contractId }`) терял бы поля вариантов после первого же шага.
- * Перекрываются только ЯВНЫЕ ключи выхода: выход-словарь (`Record<string, X>`)
- * прежних полей в типе не стирает — их значения в рантайме на месте, пока
- * словарь не содержит того же ключа.
+ * Distributive over the input and output variants: `Omit` over a union keeps
+ * only the common fields, and a union input (`{ kind: 'retail'; sku } | { kind:
+ * 'b2b'; contractId }`) would lose the variant fields after the very first step.
+ * Only the EXPLICIT keys of the output override: a dictionary output (`Record<string, X>`)
+ * does not erase the previous fields in the type: their values are in place at runtime as long as
+ * the dictionary does not contain the same key.
  */
 export type SagaContextMerge<Ctx, Out> = Ctx extends unknown
   ? Out extends unknown

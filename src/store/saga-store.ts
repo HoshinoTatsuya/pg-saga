@@ -26,10 +26,10 @@ import { decodeTimestamp } from './decode-timestamp';
 import { sagaTableRef } from './saga-table-ref';
 
 /**
- * SQL таблиц саги. Время — часы ПРОЦЕССА параметром запроса, ни одного
- * `now()` сервера: переходы и проверки в спеках идут по одной оси времени.
- * Запись — только в переданную транзакцию: состояние, журнал и команда
- * пишутся вместе с эффектами шага или не пишутся вовсе.
+ * SQL of the saga tables. Time is the PROCESS clock as a query parameter, not a single
+ * server `now()`: transitions and checks in the specs run on one time axis.
+ * Writes go only to the given transaction: the state, the journal and the command
+ * are written together with the step effects or not written at all.
  */
 export class SagaStore {
   private readonly _instances: SQL;
@@ -41,7 +41,7 @@ export class SagaStore {
     this._journal = sagaTableRef(tables.journal, tables.schema);
   }
 
-  /** Новый экземпляр; уже есть с этим id — `false`, ничего не пишется. */
+  /** A new instance; if one with this id already exists, `false`, nothing is written. */
   public async insert(
     tx: OutboxExecutor,
     row: {
@@ -66,8 +66,8 @@ export class SagaStore {
   }
 
   /**
-   * Экземпляр под блокировкой строки до конца транзакции: второй исполнитель
-   * того же экземпляра ждёт здесь и читает уже сдвинутое состояние.
+   * The instance under the row lock until the end of the transaction: a second executor
+   * of the same instance waits here and reads the already moved state.
    */
   public async lock(tx: OutboxExecutor, id: string): Promise<SagaInstance | null> {
     const result = await tx.execute(sql`SELECT * FROM ${this._instances} WHERE id = ${id} FOR UPDATE`);
@@ -82,8 +82,8 @@ export class SagaStore {
   }
 
   /**
-   * Записать состояние перехода целиком. `wakeAt` — срок отложенной команды
-   * перехода (пауза повтора); нет — экземпляр ждёт немедленного сообщения.
+   * Write the transition state entirely. `wakeAt` is the due time of the deferred command of the
+   * transition (a retry pause); none means the instance waits for an immediate message.
    */
   public async update(
     tx: OutboxExecutor,
@@ -101,11 +101,11 @@ export class SagaStore {
            WHERE id = ${id}`,
     );
     if (result.rowCount !== 1) {
-      throw new Error(`pg-saga: экземпляр ${id} не обновился (строк: ${String(result.rowCount)})`);
+      throw new Error(`pg-saga: instance ${id} was not updated (rows: ${String(result.rowCount)})`);
     }
   }
 
-  /** Команда участнику ушла: экземпляр ждёт ответа до срока таймера. */
+  /** The command to the participant was sent: the instance waits for a reply until the timer due time. */
   public async awaitUntil(tx: OutboxExecutor, id: string, wakeAt: Date, now: Date): Promise<void> {
     await tx.execute(
       sql`UPDATE ${this._instances} SET wake_at = ${wakeAt}, updated_at = ${now} WHERE id = ${id}`,
@@ -132,15 +132,15 @@ export class SagaStore {
     );
   }
 
-  /** Журнал экземпляра по порядку записи. */
+  /** The instance journal in write order. */
   public async journalOf(db: OutboxExecutor, id: string): Promise<SagaJournalEntry[]> {
     const result = await db.execute(sql`SELECT * FROM ${this._journal} WHERE saga_id = ${id} ORDER BY id`);
     return (result.rows as Record<string, unknown>[]).map(decodeJournalEntry);
   }
 
   /**
-   * Что журнал знает о шаге неожиданного ответа (`sagaLateReply`): уходила ли
-   * команда ровно этой попытки и поколения и выполнен ли шаг в этой фазе.
+   * What the journal knows about the step of an unexpected reply (`sagaLateReply`): whether the
+   * command of exactly this attempt and generation was sent and whether the step is done in this phase.
    */
   public async stepFacts(
     tx: OutboxExecutor,
@@ -164,8 +164,8 @@ export class SagaStore {
   }
 
   /**
-   * Была ли у шага в этом поколении попытка с неизвестным исходом
-   * (`step-timed-out` фазы выполнения): участник мог её выполнить.
+   * Whether the step had an attempt with an unknown outcome in this generation
+   * (`step-timed-out` of the execution phase): the participant may have done it.
    */
   public async stepTimedOut(
     tx: OutboxExecutor,
@@ -187,7 +187,7 @@ export class SagaStore {
     if (limit > SAGA_LIMIT.listLimit) {
       throw new SagaConfigError(
         'limit',
-        `не больше ${SAGA_LIMIT.listLimit} строк за срез, получено ${limit}`,
+        `no more than ${SAGA_LIMIT.listLimit} rows per snapshot, got ${limit}`,
       );
     }
     const conditions: SQL[] = [sql`TRUE`];
@@ -209,12 +209,12 @@ export class SagaStore {
     }
     if (filter.updatedBefore !== undefined) {
       sagaDate('updatedBefore', filter.updatedBefore);
-      // Последнее движение — позже из «сдвинулся» и «ждёт до»: ждущий паузы
-      // повтора или таймера ответа не замёрз, пока срок не наступил.
+      // The last move is the later of "moved" and "waits until": one waiting for a retry
+      // pause or a reply timer is not stalled until the due time comes.
       conditions.push(sql`${sql.raw(SAGA_LAST_MOVE_SQL)} < ${filter.updatedBefore}`);
     }
-    // Старейшие по ПОСЛЕДНЕМУ ДВИЖЕНИЮ первыми — тем же выражением, что фильтр
-    // замёрзших: экземпляр, давно сдвинутый, но ждущий таймера, — не старейший.
+    // Oldest by the LAST MOVE first, by the same expression as the stalled
+    // filter: an instance moved long ago but waiting for a timer is not the oldest.
     const result = await db.execute(
       sql`SELECT * FROM ${this._instances} WHERE ${sql.join(conditions, sql` AND `)}
            ORDER BY ${sql.raw(SAGA_LAST_MOVE_SQL)}, id LIMIT ${limit}`,
@@ -223,9 +223,9 @@ export class SagaStore {
   }
 
   /**
-   * Активные, не двигавшиеся с `before` (последнее движение — позже из
-   * `updated_at` и `wake_at`), после курсора `after` в порядке (движение, id),
-   * до `limit`: проход сторожа по кругу (`SagaStallWatch`).
+   * Active ones that have not moved since `before` (the last move is the later of
+   * `updated_at` and `wake_at`), after the cursor `after` in (move, id) order,
+   * up to `limit`: the watch pass around the circle (`SagaStallWatch`).
    */
   public async idleActive(
     db: OutboxExecutor,
@@ -247,7 +247,7 @@ export class SagaStore {
     return (result.rows as Record<string, unknown>[]).map(decodeSagaInstance);
   }
 
-  /** Последняя запись журнала с событием `event` в поколении `generation`. */
+  /** The last journal entry with the event `event` in the generation `generation`. */
   public async lastEntry(
     tx: OutboxExecutor,
     sagaId: string,
@@ -263,7 +263,7 @@ export class SagaStore {
     return row === undefined ? null : decodeJournalEntry(row);
   }
 
-  /** Срез по сагам: активные, застрявшие, начатые и завершённые с `since`, возраст старейшего активного. */
+  /** A snapshot of sagas: active, stuck, started and finished since `since`, the age of the oldest active one. */
   public async stats(db: OutboxExecutor, now: Date, since: Date): Promise<SagaStats[]> {
     const result = await db.execute(
       sql`SELECT name,
@@ -303,7 +303,7 @@ export class SagaStore {
       completed: Number(row.completed),
       compensated: Number(row.compensated),
       resolved: Number(row.resolved),
-      // Экземпляр начала реплика с часами впереди: возраст не бывает отрицательным.
+      // The instance was started by a replica with its clock ahead: an age is never negative.
       oldestActiveAgeMs:
         row.oldest === null ? null : Math.max(0, now.getTime() - decodeTimestamp(row.oldest).getTime()),
       longestIdleActiveMs:
@@ -311,12 +311,12 @@ export class SagaStore {
     }));
   }
 
-  /** Удалить завершённые экземпляры (с журналом) старше `before` — до `limit` строк. */
+  /** Delete finished instances (with their journal) older than `before`, up to `limit` rows. */
   public async prune(db: OutboxExecutor, before: Date, limit: number): Promise<number> {
     const batch = integer('limit', limit, 1);
-    // По статусу за проход: каждый — диапазон индекса (status, updated_at) в
-    // порядке updated_at. `status IN (…три…) ORDER BY updated_at` индекс так не
-    // обслуживает — каждая пачка читала таблицу целиком (замер: 1 млн строк).
+    // By status per pass: each one is a range of the (status, updated_at) index in
+    // updated_at order. `status IN (…three…) ORDER BY updated_at` is not served by the index
+    // that way: every batch read the whole table (measured: 1M rows).
     let deleted = 0;
     for (const status of SAGA_FINISHED_STATUSES) {
       if (deleted >= batch) {
@@ -328,8 +328,8 @@ export class SagaStore {
                WHERE status = ${status} AND updated_at < ${before}
                ORDER BY updated_at
                LIMIT ${batch - deleted}
-               -- Параллельные очистки (cron на нескольких репликах) берут разные
-               -- строки, а не ждут друг друга и не встают во взаимоблокировку.
+               -- Parallel prunes (cron on several replicas) take different
+               -- rows instead of waiting for each other and deadlocking.
                FOR UPDATE SKIP LOCKED
             )
             DELETE FROM ${this._instances} AS t USING doomed WHERE t.id = doomed.id`,

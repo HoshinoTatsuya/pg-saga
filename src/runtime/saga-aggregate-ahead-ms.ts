@@ -4,13 +4,13 @@ import { sql } from 'drizzle-orm';
 import { sagaTableRef } from '../store/saga-table-ref';
 
 /**
- * На сколько мс НЕДОСТАВЛЕННОЕ событие того же агрегата outbox записано позже
- * `own` (самое позднее из них); `null` — таких нет. FIFO outbox по агрегату
- * упорядочивает события по `(created_at, id)`: новое событие с более ранним
- * `created_at` (реплика с отстающими часами) или с тем же (неподвижные часы,
- * одна миллисекунда) встало бы ПЕРЕД ждущим — возврат обогнал бы списание.
- * Разность считает сервер: параметр приводится к типу колонки так же, как при
- * записи outbox (и для времени без зоны), а чтение не зависит от парсеров драйвера.
+ * By how many ms an UNDELIVERED event of the same outbox aggregate was written later than
+ * `own` (the latest of them); `null` if there are none. The outbox FIFO per aggregate
+ * orders events by `(created_at, id)`: a new event with an earlier
+ * `created_at` (a replica with a lagging clock) or with the same one (a frozen clock,
+ * the same millisecond) would get AHEAD of the waiting one: a refund would overtake a charge.
+ * The server computes the difference: the parameter is cast to the column type the same way as when
+ * writing the outbox (and for time without a zone), and reading does not depend on the driver parsers.
  */
 export const sagaAggregateAheadMs = async (
   tx: OutboxExecutor,

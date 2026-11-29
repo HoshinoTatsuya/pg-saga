@@ -28,20 +28,20 @@ const MINUTE = 60_000;
 const TABLES = { instances: TEST_TABLES.instances, journal: TEST_TABLES.journal };
 
 /**
- * Сторож: экземпляр, чьё ОЖИДАЕМОЕ сообщение ушло в DEAD outbox, — `blocked`
- * (журнал, хук, ручной повтор без порога простоя); DEAD прошлой попытки или
- * поколения живой экземпляр не останавливает; неподвижный без DEAD — `stalled`,
- * один раз на эпизод и без повтора.
+ * The watch: an instance whose EXPECTED message went DEAD in the outbox is `blocked`
+ * (the journal, the hook, a manual retry without an idle threshold); a DEAD of a past attempt or
+ * generation does not stop a live instance; a motionless one without a DEAD is `stalled`,
+ * once per episode and without a retry.
  */
 describeDb('SagaStallWatch', () => {
   let database: TestDatabase;
   let clock: TestClock;
   let blockedEvents: Array<Parameters<NonNullable<SagaMetrics['blocked']>>[0]>;
   let stalledEvents: string[];
-  /** Шаги, которые обрывают СВОЁ соединение на каждой доставке (отказ инфраструктуры). */
+  /** Steps that break THEIR OWN connection on every delivery (an infrastructure failure). */
   let broken: Set<string>;
 
-  /** Сага из двух локальных шагов; шаг из `broken` обрывает своё соединение — доставка отказывает. */
+  /** A saga of two local steps; a step from `broken` breaks its own connection: the delivery fails. */
   const twoSteps = defineSaga<{ n: number }>('dead', { version: 1 })
     .step('a', {
       execute: async ({ tx }) => {
@@ -59,7 +59,7 @@ describeDb('SagaStallWatch', () => {
     .step('b', {
       execute: async () => {
         if (broken.has('b:reject')) {
-          throw new Error('b отказал');
+          throw new Error('b failed');
         }
         return { b: 1 };
       },
@@ -114,7 +114,7 @@ describeDb('SagaStallWatch', () => {
     broken = new Set();
   });
 
-  it('шаг отказывает на каждой доставке до maxAttempts: один проход сторожа — blocked; ручной повтор без порога доводит сагу', async () => {
+  it('a step fails on every delivery up to maxAttempts: one watch pass gives blocked; a manual retry without a threshold finishes the saga', async () => {
     const replica = replicaFor();
     broken.add('a');
     await replica.start(twoSteps, 'd-1', { n: 1 });
@@ -127,7 +127,7 @@ describeDb('SagaStallWatch', () => {
       stepIndex: 0,
       attempt: 1,
     });
-    // Выборка не выродилась: доставка ушла в DEAD, экземпляр о ней не знает.
+    // The sample did not degenerate: the delivery went DEAD, the instance does not know about it.
     expect({
       outbox: await outboxStatusOf(commandId),
       status: (await instanceOf(replica, 'd-1')).status,
@@ -168,24 +168,24 @@ describeDb('SagaStallWatch', () => {
         eventType: 'saga.command',
       },
     ]);
-    // Вставший — в отчёте ждущих человека и в срезе.
+    // The stopped one is in the report of those waiting for a human and in the snapshot.
     expect((await replica.admin.stuckReport()).map((item) => `${item.id}:${item.status}`)).toEqual([
       'd-1:blocked',
     ]);
     expect((await replica.admin.stats(START, clock.now)).map((s) => s.blocked)).toEqual([1]);
-    // Второй проход: уже blocked — ни перевода, ни хука.
+    // The second pass: already blocked: neither a move nor a hook.
     expect((await watchOf(replica).runOnce()).blocked).toEqual([]);
     expect(blockedEvents).toHaveLength(1);
 
     broken.clear();
-    await replica.admin.retry('d-1', 'шаг починен');
+    await replica.admin.retry('d-1', 'the step was fixed');
     const retried = await instanceOf(replica, 'd-1');
     expect({ status: retried.status, generation: retried.generation, attempt: retried.attempt }).toEqual({
       status: SAGA_STATUS.running,
       generation: 1,
       attempt: 1,
     });
-    // DEAD прошлого поколения остался в outbox — живой экземпляр он не останавливает.
+    // A DEAD of the past generation stayed in the outbox: it does not stop the live instance.
     clock.now = new Date(clock.now.getTime() + MINUTE);
     expect((await watchOf(replica).runOnce()).blocked).toEqual([]);
     expect(await outboxStatusOf(commandId)).toBe('dead');
@@ -193,14 +193,14 @@ describeDb('SagaStallWatch', () => {
     expect((await instanceOf(replica, 'd-1')).status).toBe(SAGA_STATUS.completed);
   }, 30_000);
 
-  it('DEAD прошлой ПОПЫТКИ того же шага не блокирует экземпляр, ждущий следующую', async () => {
+  it('a DEAD of a past ATTEMPT of the same step does not block an instance waiting for the next one', async () => {
     let calls = 0;
     const flaky = defineSaga<{ n: number }>('flaky', { version: 1 })
       .step('a', {
         execute: async () => {
           calls += 1;
           if (calls === 1) {
-            throw new Error('первая попытка');
+            throw new Error('first attempt');
           }
           return {};
         },
@@ -223,10 +223,10 @@ describeDb('SagaStallWatch', () => {
       stepIndex: 0,
       attempt: 1,
     });
-    // Команда первой попытки — в DEAD (как если бы её доставка исчерпала попытки).
+    // The command of the first attempt is in DEAD (as if its delivery exhausted the attempts).
     await database.pool.query(`UPDATE ${TEST_TABLES.outbox} SET status = 'dead' WHERE id = $1`, [first]);
     expect(await outboxStatusOf(first)).toBe('dead');
-    // Пауза повтора прошла, а доставки второй попытки ещё не было: экземпляр — кандидат сторожа.
+    // The retry pause passed, and the second attempt has not been delivered yet: the instance is a watch candidate.
     clock.now = new Date(clock.now.getTime() + 11 * MINUTE);
     const report = await watchOf(replica).runOnce();
     expect({
@@ -240,7 +240,7 @@ describeDb('SagaStallWatch', () => {
     });
   });
 
-  it('компенсация отказывает на каждой доставке: blocked в фазе компенсации, повтор — снова компенсация', async () => {
+  it('a compensation fails on every delivery: blocked in the compensation phase, the retry is a compensation again', async () => {
     const replica = replicaFor();
     broken.add('b:reject');
     broken.add('a:compensate');
@@ -251,13 +251,13 @@ describeDb('SagaStallWatch', () => {
     expect((await watchOf(replica).runOnce()).blocked).toEqual(['c-1']);
     expect(blockedEvents.map((event) => `${event.step}:${event.phase}`)).toEqual(['a:compensate']);
     broken.clear();
-    await replica.admin.retry('c-1', 'компенсация починена');
+    await replica.admin.retry('c-1', 'the compensation was fixed');
     expect((await instanceOf(replica, 'c-1')).status).toBe(SAGA_STATUS.compensating);
     await pump(clock, [replica]);
     expect((await instanceOf(replica, 'c-1')).status).toBe(SAGA_STATUS.compensated);
   }, 30_000);
 
-  it('таймер ответа удалённого шага в DEAD — blocked по таймеру', async () => {
+  it('a remote step reply timer in DEAD: blocked by the timer', async () => {
     const remote = defineSaga<{ n: number }>('remote-dead', { version: 1 })
       .remoteStep('charge', {
         command: () => ({ eventType: 'billing.charge', payload: {} }),
@@ -277,7 +277,7 @@ describeDb('SagaStallWatch', () => {
       attempt: 1,
     });
     await database.pool.query(`UPDATE ${TEST_TABLES.outbox} SET status = 'dead' WHERE id = $1`, [timer]);
-    // До срока таймера экземпляр ждёт штатно и не проверяется.
+    // Before the timer due time the instance waits normally and is not checked.
     expect((await watchOf(replica).runOnce()).checked).toBe(0);
     clock.now = new Date(clock.now.getTime() + 2 * MINUTE);
     expect((await watchOf(replica).runOnce()).blocked).toEqual(['r-1']);
@@ -286,12 +286,12 @@ describeDb('SagaStallWatch', () => {
     ]);
   });
 
-  it('два сторожа над одним экземпляром: второй под блокировкой видит уже blocked — перевод и хук один раз', async () => {
+  it('two watches over one instance: the second one under the lock sees it already blocked: the move and the hook happen once', async () => {
     const replica = replicaFor();
     broken.add('a');
     await replica.start(twoSteps, 'two-1', { n: 1 });
     await pump(clock, [replica]);
-    // Первый сторож прочёл кандидатов и стоит перед своей транзакцией, пока второй не закончит.
+    // The first watch read the candidates and stands before its transaction until the second one finishes.
     let release: () => void = () => undefined;
     const gate = new Promise<void>((resolve) => {
       release = resolve;
@@ -327,7 +327,7 @@ describeDb('SagaStallWatch', () => {
     ).toHaveLength(1);
   }, 30_000);
 
-  it('неподвижный без DEAD — stalled один раз на эпизод, без повтора; новый процесс говорит снова; сдвинувшийся забыт', async () => {
+  it('a motionless one without a DEAD is stalled once per episode, without a retry; a new process reports again; one that moved is forgotten', async () => {
     const replica = replicaFor();
     await replica.start(twoSteps, 's-1', { n: 1 });
     const watch = watchOf(replica);
@@ -336,14 +336,14 @@ describeDb('SagaStallWatch', () => {
     expect((await watch.runOnce()).stalled).toEqual(['s-1']);
     expect((await watch.runOnce()).stalled).toEqual([]);
     expect(stalledEvents).toEqual(['s-1:a:running']);
-    // Повтора нет: команда как была, экземпляр не сдвинут.
+    // No retry: the command is as it was, the instance did not move.
     expect((await instanceOf(replica, 's-1')).generation).toBe(0);
     expect((await watchOf(replica).runOnce()).stalled).toEqual(['s-1']);
     await pump(clock, [replica]);
     expect((await watch.runOnce()).stalled).toEqual([]);
   });
 
-  it('неподвижных больше batchSize: за круг проходов о каждом сказано ровно один раз', async () => {
+  it('more motionless ones than batchSize: within a circle of passes each one is reported exactly once', async () => {
     const replica = replicaFor();
     const ids = ['s-1', 's-2', 's-3', 's-4', 's-5'];
     for (const id of ids) {
@@ -368,7 +368,7 @@ describeDb('SagaStallWatch', () => {
     expect([...stalledEvents].sort()).toEqual(ids);
   });
 
-  it('хук stalled отказал — эпизод не считается сказанным: следующий проход повторяет, затем молчит', async () => {
+  it('the stalled hook failed: the episode is not counted as reported: the next pass repeats, then stays silent', async () => {
     const replica = replicaFor();
     await replica.start(twoSteps, 's-1', { n: 1 });
     clock.now = new Date(clock.now.getTime() + 31 * MINUTE);
@@ -386,7 +386,7 @@ describeDb('SagaStallWatch', () => {
           calls.push(event.sagaId);
           if (fail) {
             fail = false;
-            throw new Error('канал метрик отказал');
+            throw new Error('the metrics channel failed');
           }
         },
       },
@@ -397,7 +397,7 @@ describeDb('SagaStallWatch', () => {
     expect(calls).toEqual(['s-1', 's-1']);
   });
 
-  it('настройка: порог stalled обязателен, batchSize в пределах, outbox — хранилище', () => {
+  it('settings: the stalled threshold is required, batchSize within limits, the outbox is a store', () => {
     const base = {
       db: {},
       transaction: async () => undefined,

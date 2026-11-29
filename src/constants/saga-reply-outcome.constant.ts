@@ -1,6 +1,6 @@
 import { deepFreeze } from '../deep-freeze';
 
-/** Исход в ответе удалённого участника. */
+/** The outcome in a remote participant reply. */
 export const SAGA_REPLY_OUTCOME = {
   ok: 'ok',
   failed: 'failed',

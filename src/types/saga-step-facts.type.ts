@@ -1,8 +1,8 @@
 /**
- * Что журнал экземпляра знает о шаге, на который пришёл НЕОЖИДАННЫЙ ответ:
- * уходила ли команда ровно этой попытки и поколения (`dispatched`) и выполнен
- * ли уже шаг в этой фазе какой-либо попыткой (`done`: `step-completed` для
- * выполнения, `step-compensated` для компенсации).
+ * What the instance journal knows about the step an UNEXPECTED reply came for:
+ * whether the command of exactly this attempt and generation was sent (`dispatched`) and whether
+ * the step is already done in this phase by any attempt (`done`: `step-completed` for
+ * execution, `step-compensated` for compensation).
  */
 export interface SagaStepFacts {
   readonly dispatched: boolean;

@@ -1,5 +1,5 @@
 /**
- * Что шаг добавляет к контексту: объект выхода (тип-литерал, интерфейс,
- * экземпляр класса — его собственные поля после JSON) или ничего (`void`).
+ * What a step adds to the context: an output object (a literal type, an interface,
+ * a class instance, its own fields after JSON) or nothing (`void`).
  */
 export type SagaStepOutput<Out> = Out extends object ? Out : Record<never, never>;

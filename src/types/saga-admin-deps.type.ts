@@ -4,20 +4,20 @@ import type { SagaAdminMetrics } from './saga-admin-metrics.type';
 import type { SagaTableNames } from './saga-table-names.type';
 import type { SagaTransactionRunner } from './saga-transaction-runner.type';
 
-/** Зависимости ручного разбора. */
+/** Dependencies of manual repair. */
 export interface SagaAdminDeps {
   readonly db: OutboxExecutor;
-  /** Своя транзакция: `sagaTransactionRunner(db)` или `withPgTransaction` из `@hoshinotatsuya/outbox/pg`. */
+  /** An own transaction: `sagaTransactionRunner(db)` or `withPgTransaction` from `@hoshinotatsuya/outbox/pg`. */
   readonly transaction: SagaTransactionRunner;
-  /** Outbox той же базы: ручной повтор пишет в него команду компенсации. */
+  /** The outbox of the same database: a manual retry writes the compensation command to it. */
   readonly outbox?: Pick<OutboxStore, 'enqueue'>;
   readonly tables: SagaTableNames;
   /**
-   * Тип команды — тот же, что у оркестратора (`orchestrator.eventTypes.command`).
-   * Нужен `retry` (без него — отказ до записи); прочим операциям не нужен.
+   * The command type, the same as the orchestrator's (`orchestrator.eventTypes.command`).
+   * Required by `retry` (without it, a refusal before the write); other operations do not need it.
    */
   readonly commandEventType?: string;
   readonly clock?: () => Date;
-  /** Хуки ручных действий (после фиксации). */
+  /** Hooks of manual actions (after commit). */
   readonly metrics?: SagaAdminMetrics;
 }

@@ -1,17 +1,17 @@
 #!/usr/bin/env bash
-# Матрица потребителей: собранный пакет (npm pack) ставится в одноразовые
-# проекты с разными настройками модулей, и в каждом таблицы из
-# `defineSagaTables` передаются СОБСТВЕННЫМ функциям drizzle потребителя
-# (`getTableName`, `db.insert`). Проверяются tsc, ts-jest и загрузка входа в
-# рантайме: декларации пакета для import (`.d.mts`) и require (`.d.ts`)
-# резолвят drizzle по-разному, и расхождение видно только у потребителя.
+# Consumer matrix: the built package (npm pack) is installed into throwaway
+# projects with different module settings, and in each one the tables from
+# `defineSagaTables` are passed to the consumer's OWN drizzle functions
+# (`getTableName`, `db.insert`). tsc, ts-jest and loading the entry at
+# runtime are checked: the package declarations for import (`.d.mts`) and require (`.d.ts`)
+# resolve drizzle differently, and the divergence is visible only in the consumer.
 #
-# Отдельный случай — установка npm (он, в отличие от pnpm, отказывает на
-# несовпадении peer) вместе с соседними пакетами семейства: peer pg-runtime
-# `^0.6.0` не ставился рядом с project-scope 0.2.1 (`^0.7.1`) без
+# A separate case is installing with npm (unlike pnpm, it refuses on a
+# peer mismatch) together with neighbouring packages of the family: the pg-runtime peer
+# `^0.6.0` did not install next to project-scope 0.2.1 (`^0.7.1`) without
 # `--legacy-peer-deps` — ERESOLVE.
 #
-# Запуск: scripts/consumer-matrix.sh. Каталоги — из mkdtemp, удаляются в конце.
+# Run: scripts/consumer-matrix.sh. Directories come from mkdtemp and are removed at the end.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/pg-saga-consumers-XXXXXX")"
@@ -30,9 +30,9 @@ import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import { OutboxInbox, OutboxStore } from '@hoshinotatsuya/outbox';
 import { defineSaga, defineSagaTables, SagaAdmin, SagaOrchestrator, sagaTransactionRunner, SAGA_STATUS } from '@hoshinotatsuya/pg-saga';
 
-// skipLibCheck прячет ошибки в декларациях пакета, а нерезолвящийся импорт в них
-// молча становится any: тогда таблица «принимается» чем угодно. Утверждение
-// ниже не компилируется, если хоть один экспорт стал any.
+// skipLibCheck hides errors in the package declarations, and an unresolvable import in them
+// silently becomes any: then the table is "accepted" by anything. The assertion
+// below does not compile if even one export became any.
 type IsAny<T> = 0 extends 1 & T ? true : false;
 type NotAny<T> = IsAny<T> extends true ? never : true;
 export const typed: [
@@ -51,7 +51,7 @@ export const saga = defineSaga<{ orderId: string }>('order', { version: 1 })
   .step('reserve', { execute: async ({ context }) => ({ reservationId: context.orderId }) })
   .step('ship', { execute: async ({ context }) => ({ shipped: context.reservationId }) })
   .build();
-// Вход — интерфейс; компенсация шага, меняющего тип поля, видит контекст после шага.
+// The input is an interface; the compensation of a step that changes a field type sees the context after the step.
 interface OrderInput {
   orderId: string;
   status: 'new';
@@ -80,7 +80,7 @@ export const startInTransaction = (db: NodePgDatabase) =>
 
 SPEC_TS="import { tableName } from './consumer';
 
-it('таблица библиотеки принимается функциями drizzle потребителя', () => {
+it('the library table is accepted by the consumer drizzle functions', () => {
   expect(tableName).toBe('app_sagas');
 });
 "
@@ -132,7 +132,7 @@ JSON
 }
 JSON
   printf '%s' "${CONSUMER_TS}" >"${dir}/src/consumer.ts"
-  # ESM с nodenext требует расширение в относительном импорте; CJS-раннер jest — без него.
+  # ESM with nodenext requires an extension in a relative import; the CJS jest runner does not.
   if [[ "${type}" == "module" && "${resolution}" == "nodenext" ]]; then
     printf '%s' "${SPEC_TS}" | sed "s#'./consumer'#'./consumer.js'#" >"${dir}/src/consumer.spec.ts"
   else
@@ -147,28 +147,28 @@ module.exports = {
 };
 JS
   (cd "${dir}" && pnpm install --prefer-offline --silent >"${dir}/install.log" 2>&1) || {
-    echo "${label}: установка не прошла"; tail -5 "${dir}/install.log"; failures=$((failures + 1)); return
+    echo "${label}: install failed"; tail -5 "${dir}/install.log"; failures=$((failures + 1)); return
   }
   if (cd "${dir}" && node_modules/.bin/tsc -p tsconfig.json >"${dir}/tsc.log" 2>&1); then
-    echo "${label}: tsc — зелёный"
+    echo "${label}: tsc is green"
   else
-    echo "${label}: tsc — КРАСНЫЙ"; head -5 "${dir}/tsc.log"; failures=$((failures + 1))
+    echo "${label}: tsc is RED"; head -5 "${dir}/tsc.log"; failures=$((failures + 1))
   fi
-  # Рантайм того же условия, которое выбирают декларации: import для ESM-проекта, require — для CJS.
+  # The runtime of the same condition the declarations pick: import for an ESM project, require for CJS.
   local runtime='const s = require("@hoshinotatsuya/pg-saga"); if (typeof s.SagaOrchestrator !== "function" || !Object.isFrozen(s.SAGA_STATUS)) process.exit(1);'
   if [[ "${type}" == "module" ]]; then
     runtime='const s = await import("@hoshinotatsuya/pg-saga"); if (typeof s.SagaOrchestrator !== "function" || !Object.isFrozen(s.SAGA_STATUS)) process.exit(1);'
   fi
   if (cd "${dir}" && node --input-type="$([[ "${type}" == "module" ]] && echo module || echo commonjs)" -e "${runtime}" >"${dir}/runtime.log" 2>&1); then
-    echo "${label}: рантайм входов — зелёный"
+    echo "${label}: entry runtime is green"
   else
-    echo "${label}: рантайм входов — КРАСНЫЙ"; head -5 "${dir}/runtime.log"; failures=$((failures + 1))
+    echo "${label}: entry runtime is RED"; head -5 "${dir}/runtime.log"; failures=$((failures + 1))
   fi
   if [[ "${jest}" == "jest" ]]; then
     if (cd "${dir}" && node_modules/.bin/jest --maxWorkers=2 >"${dir}/jest.log" 2>&1); then
-      echo "${label}: ts-jest — зелёный ($(grep -E '^Tests:' "${dir}/jest.log"))"
+      echo "${label}: ts-jest is green ($(grep -E '^Tests:' "${dir}/jest.log"))"
     else
-      echo "${label}: ts-jest — КРАСНЫЙ"; grep -E 'TS[0-9]+|Tests:' "${dir}/jest.log" | head -5; failures=$((failures + 1))
+      echo "${label}: ts-jest is RED"; grep -E 'TS[0-9]+|Tests:' "${dir}/jest.log" | head -5; failures=$((failures + 1))
     fi
   fi
 }
@@ -179,9 +179,9 @@ run_case nodenext nodenext nodenext commonjs jest
 run_case bundler-esm esnext bundler module tsc-only
 run_case nodenext-esm nodenext nodenext module tsc-only
 
-# npm без флагов ослабления peer: пакет ставится рядом с project-scope 0.2.1 и
-# pg-runtime 0.7.1 на последних drizzle-orm/pg, и вход грузится в рантайме —
-# со всеми поддерживаемыми линиями outbox (peer `^0.6.0 || ^0.7.0 || ^0.8.0`).
+# npm without peer-relaxing flags: the package installs next to project-scope 0.2.1 and
+# pg-runtime 0.7.1 on the latest drizzle-orm/pg, and the entry loads at runtime,
+# with all the supported outbox lines (peer `^0.6.0 || ^0.7.0 || ^0.8.0`).
 npm_family_case() {
   local outbox="$1" runtime="$2" neighbour="$3"
   local label="npm-family-outbox-${outbox}-runtime-${runtime}"
@@ -202,25 +202,25 @@ npm_family_case() {
 }
 JSON
   if (cd "${dir}" && npm install --legacy-peer-deps=false --strict-peer-deps=false --no-audit --no-fund >"${dir}/install.log" 2>&1); then
-    echo "${label}: npm install без флагов — зелёный"
+    echo "${label}: npm install without flags is green"
   else
-    echo "${label}: npm install без флагов — КРАСНЫЙ"; grep -E 'ERESOLVE|peer|Could not resolve' "${dir}/install.log" | head -8
+    echo "${label}: npm install without flags is RED"; grep -E 'ERESOLVE|peer|Could not resolve' "${dir}/install.log" | head -8
     failures=$((failures + 1)); return
   fi
   if (cd "${dir}" && node -e 'const s = require("@hoshinotatsuya/pg-saga"); const r = require("@hoshinotatsuya/pg-runtime/package.json"); if (typeof s.SagaOrchestrator !== "function" || r.version !== process.argv[1]) process.exit(1);' "${runtime}" >"${dir}/runtime.log" 2>&1); then
-    echo "${label}: рантайм с pg-runtime ${runtime} — зелёный"
+    echo "${label}: runtime with pg-runtime ${runtime} is green"
   else
-    echo "${label}: рантайм с pg-runtime ${runtime} — КРАСНЫЙ"; head -5 "${dir}/runtime.log"; failures=$((failures + 1))
+    echo "${label}: runtime with pg-runtime ${runtime} is RED"; head -5 "${dir}/runtime.log"; failures=$((failures + 1))
   fi
 }
-# Публично выпущены только последние линии (outbox 0.8, pg-runtime 0.9, project-scope 0.3):
-# прежние (outbox 0.6/0.7, pg-runtime 0.7/0.8) на npmjs.com не публиковались, их совместимость
-# проверена до публикации и в публичном CI не повторяется — ставить нечего.
+# Only the latest lines are publicly released (outbox 0.8, pg-runtime 0.9, project-scope 0.3):
+# the earlier ones (outbox 0.6/0.7, pg-runtime 0.7/0.8) were not published on npmjs.com, their compatibility
+# was checked before publishing and is not repeated in the public CI: there is nothing to install.
 npm_family_case 0.8.1 0.9.1 '"@hoshinotatsuya/project-scope": "0.3.2",'
 npm_family_case 0.8.1 0.9.1 ''
 
 if [[ "${failures}" -gt 0 ]]; then
-  echo "матрица потребителей: красных ${failures}"
+  echo "consumer matrix: ${failures} red"
   exit 1
 fi
-echo "матрица потребителей: все зелёные"
+echo "consumer matrix: all green"

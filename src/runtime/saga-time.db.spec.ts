@@ -25,12 +25,12 @@ import type { SagaCommandMeta } from '../types/saga-command-meta.type';
 const HELD_MS = 15_000;
 
 /**
- * Время перехода снимается ПОСЛЕ ожидания строки экземпляра: пока его держит
- * чужая транзакция (шаг, идущий секундами), часы уходят вперёд, и снятое до
- * ожидания время увело бы `updated_at` и журнал назад. Каждое место, где
- * переход ждёт строку, — отдельной проверкой.
+ * The transition time is taken AFTER waiting for the instance row: while it is held by
+ * a foreign transaction (a step running for seconds), the clock moves ahead, and a time taken before
+ * the wait would move `updated_at` and the journal back. Every place where a
+ * transition waits for the row has its own check.
  */
-describeDb('время перехода — после блокировки строки', () => {
+describeDb('the transition time is after the row lock', () => {
   let database: TestDatabase;
   let clock: TestClock;
 
@@ -49,8 +49,8 @@ describeDb('время перехода — после блокировки ст
   });
 
   /**
-   * Строку держит чужая транзакция; операция встаёт в ожидание; часы уходят на
-   * 15 с; строка отпущена. Возвращает время новых записей журнала и updated_at.
+   * A foreign transaction holds the row; the operation starts waiting; the clock moves
+   * 15 s; the row is released. Returns the time of the new journal entries and updated_at.
    */
   const whileRowHeld = async (
     replica: SagaReplica,
@@ -84,12 +84,12 @@ describeDb('время перехода — после блокировки ст
       [eventType],
     );
     if (rows[0] === undefined) {
-      throw new Error(`нет ждущего ${eventType}`);
+      throw new Error(`no waiting ${eventType}`);
     }
     return rows[0].payload;
   };
 
-  /** Сага с удалённым шагом: reserve выполнен, команда charge ждёт исполнителя. */
+  /** A saga with a remote step: reserve is done, the charge command waits for the executor. */
   const atCharge = async (): Promise<SagaReplica> => {
     const definition = paymentSaga();
     const replica = createReplica({ pool: database.pool, clock, definitions: [definition] });
@@ -99,7 +99,7 @@ describeDb('время перехода — после блокировки ст
     return replica;
   };
 
-  /** Та же сага, команда charge отправлена (участник не подписан — ответа нет). */
+  /** The same saga, the charge command is sent (the participant is not subscribed: no reply). */
   const dispatched = async (): Promise<SagaReplica> => {
     const replica = await atCharge();
     await replica.orchestrator.handle('saga.command', await pendingPayload('saga.command'));
@@ -114,13 +114,13 @@ describeDb('время перехода — после блокировки ст
     const replica = await atCharge();
     expectAfterHold(
       await whileRowHeld(replica, 'held', () =>
-        replica.transaction((tx) => replica.orchestrator.cancel(tx, 'held', 'отмена')),
+        replica.transaction((tx) => replica.orchestrator.cancel(tx, 'held', 'cancellation')),
       ),
       1,
     );
   });
 
-  it('отправка команды удалённого шага (и срок таймера — от неё)', async () => {
+  it('sending a remote step command (and the timer due time is from it)', async () => {
     const replica = await atCharge();
     const payload = await pendingPayload('saga.command');
     expectAfterHold(
@@ -130,7 +130,7 @@ describeDb('время перехода — после блокировки ст
     expect((await instanceOf(replica, 'held')).wakeAt?.getTime()).toBe(START.getTime() + HELD_MS + 30_000);
   });
 
-  it('ответ участника', async () => {
+  it('a participant reply', async () => {
     const replica = await dispatched();
     const { sagaCommand } = (await pendingPayload('billing.charge')) as { sagaCommand: SagaCommandMeta };
     expectAfterHold(
@@ -141,7 +141,7 @@ describeDb('время перехода — после блокировки ст
     );
   });
 
-  it('таймер ответа', async () => {
+  it('a reply timer', async () => {
     const replica = await dispatched();
     const timer = await pendingPayload('saga.timer');
     expectAfterHold(
@@ -150,19 +150,19 @@ describeDb('время перехода — после блокировки ст
     );
   });
 
-  describe('ручной разбор застрявшего', () => {
+  describe('manual repair of a stuck one', () => {
     const stuckSaga = async (): Promise<SagaReplica> => {
       const definition = defineSaga<{ orderId: string }>('stuck-time', { version: 1 })
         .step('a', {
           execute: async () => ({ a: 1 }),
           compensate: async () => {
-            throw new Error('компенсация лежит');
+            throw new Error('the compensation is down');
           },
           compensationRetry: { maxAttempts: 1 },
         })
         .step('b', {
           execute: async () => {
-            throw new SagaStepRejectedError('нет');
+            throw new SagaStepRejectedError('no');
           },
         })
         .build();
@@ -171,7 +171,7 @@ describeDb('время перехода — после блокировки ст
       await pump(clock, [replica]);
       expect((await instanceOf(replica, 'held')).status).toBe(SAGA_STATUS.stuck);
       clock.now = new Date(START);
-      // Строка двигалась раньше START: «назад» видно и без зажима по updated_at.
+      // The row moved before START: "backwards" is visible even without clamping by updated_at.
       await database.pool.query(`UPDATE ${TEST_TABLES.instances} SET updated_at = $1`, [
         new Date(START.getTime() - 60_000),
       ]);
@@ -181,7 +181,7 @@ describeDb('время перехода — после блокировки ст
     it('retry', async () => {
       const replica = await stuckSaga();
       expectAfterHold(
-        await whileRowHeld(replica, 'held', () => replica.admin.retry('held', 'склад поднят')),
+        await whileRowHeld(replica, 'held', () => replica.admin.retry('held', 'warehouse is back up')),
         1,
       );
     });
@@ -189,13 +189,13 @@ describeDb('время перехода — после блокировки ст
     it('resolve', async () => {
       const replica = await stuckSaga();
       expectAfterHold(
-        await whileRowHeld(replica, 'held', () => replica.admin.resolve('held', 'возврат вручную')),
+        await whileRowHeld(replica, 'held', () => replica.admin.resolve('held', 'refund by hand')),
         1,
       );
     });
   });
 
-  /** Строка «сдвинута» репликой, чьи часы впереди на `aheadMs`: updated_at в будущем. */
+  /** The row was "moved" by a replica whose clock is ahead by `aheadMs`: updated_at is in the future. */
   const movedAhead = async (id: string, aheadMs: number): Promise<void> => {
     await database.pool.query(`UPDATE ${TEST_TABLES.instances} SET updated_at = $1 WHERE id = $2`, [
       new Date(START.getTime() + aheadMs),
@@ -203,7 +203,7 @@ describeDb('время перехода — после блокировки ст
     ]);
   };
 
-  /** Новые события outbox после операции: тип и срок/создание относительно START. */
+  /** New outbox events after the operation: the type and the due/creation time relative to START. */
   const newMessages = async (
     operation: () => Promise<unknown>,
   ): Promise<{ type: string; dueMs: number; createdMs: number }[]> => {
@@ -231,13 +231,13 @@ describeDb('время перехода — после блокировки ст
       .step('a', {
         execute: async () => ({ a: 1 }),
         compensate: async () => {
-          throw new Error('компенсация лежит');
+          throw new Error('the compensation is down');
         },
         compensationRetry: { maxAttempts: 1 },
       })
       .step('b', {
         execute: async () => {
-          throw new SagaStepRejectedError('нет');
+          throw new SagaStepRejectedError('no');
         },
       })
       .build();
@@ -252,27 +252,27 @@ describeDb('время перехода — после блокировки ст
   const AHEAD = 5 * 60_000;
 
   /**
-   * Часы другой реплики (или админки на ноутбуке) впереди на 5 минут: она
-   * сдвинула экземпляр, updated_at — в будущем. Переход на реплике с верными
-   * часами: ОТМЕТКА не уходит назад (updated_at, журнал — не раньше сдвига), а
-   * СРОКИ команд — по своим часам. Зажим в сроках держал бы следующую команду
-   * до тех пор, пока реальное время не догонит чужие часы.
+   * The clock of another replica (or of an admin on a laptop) is 5 minutes ahead: it
+   * moved the instance, updated_at is in the future. A transition on a replica with a correct
+   * clock: the MARK does not go back (updated_at, the journal are no earlier than the move), and
+   * the command DUE TIMES are by its own clock. Clamping the due times would hold the next command
+   * until real time caught up with the foreign clock.
    */
   it.each([
     [
-      'cancel: команда компенсации — сразу',
+      'cancel: the compensation command, at once',
       async () => {
         const replica = await atCharge();
         await movedAhead('held', AHEAD);
         return {
           replica,
-          run: () => replica.transaction((tx) => replica.orchestrator.cancel(tx, 'held', 'отмена')),
+          run: () => replica.transaction((tx) => replica.orchestrator.cancel(tx, 'held', 'cancellation')),
         };
       },
       [{ type: 'saga.command', dueMs: 0, createdMs: 0 }],
     ],
     [
-      'отправка команды участнику: команда — сразу, таймер — через timeoutMs от своих часов',
+      'sending a command to a participant: the command at once, the timer after timeoutMs by its own clock',
       async () => {
         const replica = await atCharge();
         const payload = await pendingPayload('saga.command');
@@ -285,7 +285,7 @@ describeDb('время перехода — после блокировки ст
       ],
     ],
     [
-      'ответ участника: следующий шаг — сразу',
+      'a participant reply: the next step at once',
       async () => {
         const replica = await dispatched();
         const { sagaCommand } = (await pendingPayload('billing.charge')) as { sagaCommand: SagaCommandMeta };
@@ -299,7 +299,7 @@ describeDb('время перехода — после блокировки ст
       [{ type: 'saga.command', dueMs: 0, createdMs: 0 }],
     ],
     [
-      'таймер ответа: повтор — через паузу (750 мс) от своих часов',
+      'a reply timer: a retry after a pause (750 ms) by its own clock',
       async () => {
         const replica = await dispatched();
         const timer = await pendingPayload('saga.timer');
@@ -309,28 +309,31 @@ describeDb('время перехода — после блокировки ст
       [{ type: 'saga.command', dueMs: 750, createdMs: 0 }],
     ],
     [
-      'ручной повтор застрявшего: команда — сразу',
+      'a manual retry of a stuck one: the command at once',
       async () => {
         const replica = await stuckAt();
         await movedAhead('held', AHEAD);
-        return { replica, run: () => replica.admin.retry('held', 'склад поднят') };
+        return { replica, run: () => replica.admin.retry('held', 'warehouse is back up') };
       },
       [{ type: 'saga.command', dueMs: 0, createdMs: 0 }],
     ],
-  ] as const)('часы другой реплики впереди — %s; отметка не назад', async (_name, prepare, expected) => {
-    const { replica, run } = await prepare();
-    const before = (await replica.admin.show('held'))?.journal.length ?? 0;
-    expect(await newMessages(run)).toEqual(expected);
-    const shown = await replica.admin.show('held');
-    expect({
-      updatedAtMs: (shown?.instance.updatedAt.getTime() ?? 0) - START.getTime(),
-      journalAtMs: [
-        ...new Set((shown?.journal ?? []).slice(before).map((e) => e.at.getTime() - START.getTime())),
-      ],
-    }).toEqual({ updatedAtMs: AHEAD, journalAtMs: [AHEAD] });
-  });
+  ] as const)(
+    'the clock of another replica is ahead: %s; the mark does not go back',
+    async (_name, prepare, expected) => {
+      const { replica, run } = await prepare();
+      const before = (await replica.admin.show('held'))?.journal.length ?? 0;
+      expect(await newMessages(run)).toEqual(expected);
+      const shown = await replica.admin.show('held');
+      expect({
+        updatedAtMs: (shown?.instance.updatedAt.getTime() ?? 0) - START.getTime(),
+        journalAtMs: [
+          ...new Set((shown?.journal ?? []).slice(before).map((e) => e.at.getTime() - START.getTime())),
+        ],
+      }).toEqual({ updatedAtMs: AHEAD, journalAtMs: [AHEAD] });
+    },
+  );
 
-  it('часы другой реплики впереди: сага с удалённым шагом доезжает за секунды своего времени, а не через 5 минут', async () => {
+  it('the clock of another replica is ahead: a saga with a remote step finishes in seconds of its own time, not after 5 minutes', async () => {
     const fast: TestClock = { now: new Date(START.getTime() + AHEAD) };
     const definition = defineSaga<{ o: string }>('skew', { version: 1 })
       .remoteStep('charge', {
@@ -343,7 +346,7 @@ describeDb('время перехода — после блокировки ст
     const skewed = createReplica({ pool: database.pool, clock: fast, definitions: [definition] });
     good.handlers.register('billing.charge', async () => undefined);
     await good.start(definition, 's-1', { o: '1' });
-    // Команду участнику отправляет реплика с часами впереди.
+    // The command to the participant is sent by the replica with its clock ahead.
     await skewed.relay.runOnce();
     const { sagaCommand } = (await pendingPayload('billing.charge')) as { sagaCommand: SagaCommandMeta };
     clock.now = new Date(clock.now.getTime() + 1_000);
@@ -359,12 +362,12 @@ describeDb('время перехода — после блокировки ст
     [
       'cancel',
       async (replica: SagaReplica) =>
-        replica.transaction((tx) => replica.orchestrator.cancel(tx, 'held', 'отмена')),
+        replica.transaction((tx) => replica.orchestrator.cancel(tx, 'held', 'cancellation')),
     ],
-    ['resolve', async (replica: SagaReplica) => replica.admin.resolve('held', 'возврат вручную')],
-    ['retry', async (replica: SagaReplica) => replica.admin.retry('held', 'склад поднят')],
+    ['resolve', async (replica: SagaReplica) => replica.admin.resolve('held', 'refund by hand')],
+    ['retry', async (replica: SagaReplica) => replica.admin.retry('held', 'warehouse is back up')],
   ] as const)(
-    'часы реплики отстают от последнего сдвига экземпляра — %s: время перехода не раньше него',
+    'the replica clock lags behind the last move of the instance: %s: the transition time is no earlier than it',
     async (name, operation) => {
       const replica = name === 'cancel' ? await atCharge() : await stuckAt();
       await movedAhead('held', 60_000);

@@ -1,25 +1,25 @@
-/** Срез по одной саге (`SagaAdmin.stats`). */
+/** A snapshot of one saga (`SagaAdmin.stats`). */
 export interface SagaStats {
   readonly saga: string;
   readonly running: number;
   readonly compensating: number;
   readonly stuck: number;
-  /** Встали на DEAD ожидаемого сообщения (`SagaStallWatch`) и ждут человека. */
+  /** Stopped on a DEAD of the expected message (`SagaStallWatch`) and waiting for a human. */
   readonly blocked: number;
-  /** Начато с момента `since`. */
+  /** Started since the `since` moment. */
   readonly started: number;
-  /** Завершено успешно с `since`. */
+  /** Finished successfully since `since`. */
   readonly completed: number;
-  /** Завершено компенсациями с `since`. */
+  /** Finished by compensations since `since`. */
   readonly compensated: number;
-  /** Разобраны вручную (`resolve`) с `since`: иначе они пропадали из среза после `stuck`. */
+  /** Resolved by hand (`resolve`) since `since`: otherwise they disappeared from the snapshot after `stuck`. */
   readonly resolved: number;
-  /** Возраст старейшего активного (`running`/`compensating`) экземпляра; нет активных — `null`. */
+  /** The age of the oldest active (`running`/`compensating`) instance; `null` if there are no active ones. */
   readonly oldestActiveAgeMs: number | null;
   /**
-   * Дольше всех не двигавшийся running/compensating (по `updated_at`): сигнал
-   * «сага замёрзла» — доставка ушла в DEAD, а экземпляр об этом не знает.
-   * `oldestActiveAgeMs` (по `created_at`) долгую сагу от замёрзшей не отличает.
+   * The running/compensating one that has not moved for the longest time (by `updated_at`): the
+   * "saga is stalled" signal: the delivery went DEAD, and the instance does not know about it.
+   * `oldestActiveAgeMs` (by `created_at`) does not tell a long saga from a stalled one.
    */
   readonly longestIdleActiveMs: number | null;
 }

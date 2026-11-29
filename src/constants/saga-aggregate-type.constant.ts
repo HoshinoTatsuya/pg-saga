@@ -1,23 +1,23 @@
 import { deepFreeze } from '../deep-freeze';
 
 /**
- * `aggregate_type` сообщений саги в outbox. При FIFO по агрегату (outbox
- * `ordering: aggregate`) событие агрегата не уходит, пока не ушло предыдущее,
- * поэтому агрегат выбран по тому, кого сообщение вправе держать:
+ * The `aggregate_type` of saga messages in the outbox. With FIFO per aggregate (outbox
+ * `ordering: aggregate`) an aggregate event is not sent until the previous one has been sent,
+ * so the aggregate is chosen by whom the message is entitled to hold up:
  *
- * - `command` (id агрегата — id экземпляра) — немедленные команды исполнителю
- *   саги: их порядок держат блокировка строки и сверка адреса, и держат они
- *   только друг друга;
- * - `deferred` (id — id сообщения) — отложенная команда (пауза повтора): не
- *   созревшая, она держала бы всё, что поставлено после неё;
- * - `timer` (id — id сообщения) — таймер ответа удалённого шага: то же;
- * - `reply` (id — id сообщения) — ответ участника событием outbox;
- * - `remote` — ПРЕФИКС агрегата команд участникам по умолчанию:
- *   `saga-remote:<номер шага>`, id — id экземпляра (`sagaRemoteAggregateType`).
- *   Участник может лежать сутки, и его команда на повторах релея не вправе
- *   держать ни команды самой саги, ни команды ДРУГИМ участникам того же
- *   экземпляра. Между собой команды одного шага идут по порядку: компенсация
- *   не обгоняет выполнение.
+ * - `command` (the aggregate id is the instance id): immediate commands to the saga
+ *   executor: their order is kept by the row lock and the address check, and they hold up
+ *   only each other;
+ * - `deferred` (the id is the message id): a deferred command (a retry pause): while
+ *   not yet due, it would hold up everything queued after it;
+ * - `timer` (the id is the message id): the reply timer of a remote step: the same;
+ * - `reply` (the id is the message id): a participant reply as an outbox event;
+ * - `remote`: the PREFIX of the aggregate of commands to participants by default:
+ *   `saga-remote:<step number>`, the id is the instance id (`sagaRemoteAggregateType`).
+ *   A participant may be down for a day, and its command on relay retries has no right to
+ *   hold up either the commands of the saga itself or the commands to OTHER participants of the same
+ *   instance. Among themselves the commands of one step go in order: a compensation
+ *   does not overtake the execution.
  */
 export const SAGA_AGGREGATE_TYPE = {
   command: 'saga',

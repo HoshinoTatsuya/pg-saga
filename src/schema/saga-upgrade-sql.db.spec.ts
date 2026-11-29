@@ -29,15 +29,15 @@ import { sagaTablesSql } from './saga-tables-sql';
 import { sagaUpgradeSql } from './saga-upgrade-sql';
 
 const MINUTE = 60_000;
-/** Инструкции схемы 0.4.0 (CHECK ×2 с проверкой, индекс): строк они не меняют. */
+/** The 0.4.0 schema statements (CHECK ×2 with validation, an index): they do not change rows. */
 const SCHEMA_STATEMENTS = [0, 0, 0, 0, 0];
 
 /**
- * Летящие данные версии 0.1.0 (строки экземпляров без `wake_at`, steps —
- * массивом, сообщения в агрегате экземпляра с id без воплощения) — как их
- * оставляет 0.1.0, и `sagaUpgradeSql` после выкатки.
+ * In-flight data of version 0.1.0 (instance rows without `wake_at`, steps as
+ * an array, messages in the instance aggregate with ids without an incarnation) as
+ * 0.1.0 leaves them, and `sagaUpgradeSql` after the rollout.
  */
-describeDb('sagaUpgradeSql: летящие экземпляры и сообщения 0.1.0', () => {
+describeDb('sagaUpgradeSql: in-flight instances and messages of 0.1.0', () => {
   let database: TestDatabase;
   let clock: TestClock;
 
@@ -67,7 +67,7 @@ describeDb('sagaUpgradeSql: летящие экземпляры и сообще�
     return counts;
   };
 
-  /** Переписать сообщение так, как его записала 0.1.0: агрегат экземпляра и id без воплощения. */
+  /** Rewrite a message the way 0.1.0 wrote it: the instance aggregate and an id without an incarnation. */
   const asLegacy = async (
     eventType: string,
     sagaId: string,
@@ -94,7 +94,7 @@ describeDb('sagaUpgradeSql: летящие экземпляры и сообще�
       kind === 'remote'
         ? {
             ...row.payload,
-            // Ключ шага 0.1.0 — без воплощения (формат 1).
+            // The 0.1.0 step key has no incarnation (format 1).
             sagaCommand: {
               ...address,
               commandId: id,
@@ -110,15 +110,15 @@ describeDb('sagaUpgradeSql: летящие экземпляры и сообще�
     );
   };
 
-  it('wake_at, агрегаты таймера, отложенной команды, команды участнику и ответа; после — FIFO не держит, сага доезжает', async () => {
+  it('wake_at, the aggregates of a timer, a deferred command, a command to a participant and a reply; after it FIFO does not hold up, the saga finishes', async () => {
     const billing = newBillingScript();
     const payment = paymentSaga();
     const script = newScript();
     script.execute.set('reserve', 1);
     const order = orderSaga(script);
-    // Участника у прежней реплики нет: команда ему ждёт на повторах доставки.
+    // The old replica has no participant: the command to it waits on delivery retries.
     const old: SagaReplica = createReplica({ pool: database.pool, clock, definitions: [payment, order] });
-    // u-timer ждёт ответа участника (таймер на 30 с); u-pause — паузы повтора шага.
+    // u-timer waits for a participant reply (a 30 s timer); u-pause waits for a step retry pause.
     await old.start(payment, 'u-timer', { orderId: '1' });
     await old.start(order, 'u-pause', { orderId: '2' });
     for (let pass = 0; pass < 6; pass += 1) {
@@ -132,7 +132,7 @@ describeDb('sagaUpgradeSql: летящие экземпляры и сообще�
     );
     const sent = charge[0]?.payload.sagaCommand as SagaCommandMeta;
     const legacyCommand = sent.commandId;
-    // Ответ участника 0.1.0 — в агрегате экземпляра.
+    // The 0.1.0 participant reply is in the instance aggregate.
     await old.transaction((tx) =>
       old.outbox.enqueue(
         tx,
@@ -150,13 +150,13 @@ describeDb('sagaUpgradeSql: летящие экземпляры и сообще�
     await database.pool.query(`UPDATE ${TEST_TABLES.instances} SET steps = steps->'names', wake_at = NULL`);
     const timerDue = START.getTime() + 30_000;
 
-    // До доводки: ждущие сроков выглядят замёрзшими.
+    // Before the upgrade: those waiting for due times look stalled.
     clock.now = new Date(START.getTime() + 2 * MINUTE);
     const stalledBefore = (await old.admin.stalledReport(MINUTE)).map((item) => item.id).sort();
     clock.now = new Date(START);
 
     expect(await upgrade()).toEqual([2, 0, 1, 1, 1, 1, ...SCHEMA_STATEMENTS]);
-    // Идемпотентно: второй прогон ничего не меняет.
+    // Idempotent: a second run changes nothing.
     expect(await upgrade()).toEqual([0, 0, 0, 0, 0, 0, ...SCHEMA_STATEMENTS]);
 
     const { rows } = await database.pool.query<{ event_type: string; aggregate_type: string; own: boolean }>(
@@ -183,7 +183,7 @@ describeDb('sagaUpgradeSql: летящие экземпляры и сообще�
     clock.now = new Date(START.getTime() + 20_000);
     expect(await old.admin.stalledReport(30_000)).toEqual([]);
 
-    // Новая реплика с FIFO по агрегату: обе саги доезжают, ответ не ждёт таймера.
+    // A new replica with FIFO per aggregate: both sagas finish, the reply does not wait for the timer.
     await old.relay.stop({ deadlineMs: 1_000 });
     const fresh = createReplica({
       pool: database.pool,
@@ -200,7 +200,7 @@ describeDb('sagaUpgradeSql: летящие экземпляры и сообще�
     }).toEqual({ timer: SAGA_STATUS.completed, pause: SAGA_STATUS.completed, chargeId: 'c' });
   });
 
-  it('ответ применила реплика 0.1.0 (wake_at не сброшен), доставка следующего шага ушла в DEAD: до доводки не виден замёрзшим, после — виден', async () => {
+  it('the reply was applied by a 0.1.0 replica (wake_at not reset), the delivery of the next step went DEAD: before the upgrade it is not visible as stalled, after it is', async () => {
     const definition = defineSaga<{ o: string }>('mixed-wake', { version: 1 })
       .remoteStep('charge', {
         command: ({ stepKey }) => ({ eventType: 'billing.charge', payload: { stepKey } }),
@@ -210,7 +210,7 @@ describeDb('sagaUpgradeSql: летящие экземпляры и сообще�
       .build();
     const replica = createReplica({ pool: database.pool, clock, definitions: [definition] });
     replica.handlers.register('billing.charge', async () => undefined);
-    // Двойник: экземпляр, честно ждущий таймера ответа, — его срок доводка сохраняет.
+    // The counterpart: an instance honestly waiting for a reply timer: the upgrade keeps its due time.
     await replica.start(definition, 'w-stale', { o: '1' });
     await replica.start(definition, 'w-waits', { o: '2' });
     for (let pass = 0; pass < 4; pass += 1) {
@@ -218,8 +218,8 @@ describeDb('sagaUpgradeSql: летящие экземпляры и сообще�
     }
     const timerDue = START.getTime() + 60 * MINUTE;
     expect((await instanceOf(replica, 'w-stale')).wakeAt?.getTime()).toBe(timerDue);
-    // Ответ применила 0.1.0: шаг сдвинут, wake_at она не знает и не трогает;
-    // команда следующего шага доставлялась и ушла в DEAD.
+    // The reply was applied by 0.1.0: the step moved, it does not know wake_at and does not touch it;
+    // the command of the next step was delivered and went DEAD.
     await database.pool.query(
       `UPDATE ${TEST_TABLES.instances} SET step_index = 1, attempt = 1, updated_at = $1 WHERE id = 'w-stale'`,
       [new Date(START.getTime() + MINUTE)],
@@ -236,7 +236,7 @@ describeDb('sagaUpgradeSql: летящие экземпляры и сообще�
     }).toEqual({ before: [], after: ['w-stale'], wakeStale: null, wakeWaits: timerDue });
   });
 
-  it('wake_at по ждущему сообщению — только у срока, который сообщение действительно несёт: немедленная команда и сообщение на повторах доставки срока не дают', async () => {
+  it('wake_at by a waiting message only for a due time the message really carries: an immediate command and a message on delivery retries give no due time', async () => {
     const at = (ms: number): Date => new Date(START.getTime() + ms);
     const instance = async (id: string, wakeAt: Date | null): Promise<void> => {
       await database.pool.query(
@@ -274,16 +274,16 @@ describeDb('sagaUpgradeSql: летящие экземпляры и сообще�
         ],
       );
     };
-    // Немедленная команда, ещё не доставлявшаяся: 0.2.0 срока ей не пишет.
+    // An immediate command not yet delivered: 0.2.0 writes no due time for it.
     await instance('w-now', null);
     await message('w-now', 'saga.command', 1, 0, START);
-    // Немедленная команда на повторах доставки: срок повтора релея — не срок саги.
+    // An immediate command on delivery retries: the relay retry time is not the saga due time.
     await instance('w-retry', null);
     await message('w-retry', 'saga.command', 1, 3, at(10 * MINUTE));
-    // Двойник: отложенная команда (пауза повтора шага), не доставлявшаяся, — её срок.
+    // The counterpart: a deferred command (a step retry pause), not yet delivered: its due time.
     await instance('w-pause', null);
     await message('w-pause', 'saga.command', 2, 0, at(750));
-    // Двойник: таймер на повторах доставки, срок записала реплика 0.2.0 — сохранён.
+    // The counterpart: a timer on delivery retries, the due time written by a 0.2.0 replica is kept.
     await instance('w-timer', at(30_000));
     await message('w-timer', 'saga.timer', 1, 2, at(10 * MINUTE));
 
@@ -307,12 +307,12 @@ describeDb('sagaUpgradeSql: летящие экземпляры и сообще�
       stalled: stalled.sort(),
     }).toEqual({
       wake: { now: null, retry: null, pause: START.getTime() + 750, timer: START.getTime() + 30_000 },
-      // Простой — от последнего сдвига: команда на повторах доставки не прячет его до срока повтора.
+      // Idle time counts from the last move: a command on delivery retries does not hide it until the retry time.
       stalled: ['w-now', 'w-pause', 'w-retry', 'w-timer'],
     });
   });
 
-  it('outbox без зоны (naiveLocal): срок из стенного времени зоны писателя — исполнением, при другой зоне сессии', async () => {
+  it('an outbox without a zone (naiveLocal): the due time from the wall time of the writer zone, by execution, with a different session zone', async () => {
     const tables = { outbox: 'naive_outbox', instances: 'naive_instances', journal: 'naive_journal' };
     for (const ddl of [
       outboxTableSql({ name: tables.outbox, timestamps: OUTBOX_TIMESTAMP.naiveLocal }),
@@ -326,7 +326,7 @@ describeDb('sagaUpgradeSql: летящие экземпляры и сообще�
       `INSERT INTO ${tables.instances} (id, name, version, steps, status, step_index, attempt, generation, context, created_at, updated_at)
        VALUES ('n-1', 'pay', 1, '["a"]', 'running', 0, 1, 0, '{}', '2026-11-01T12:00:00Z', '2026-11-01T12:00:00Z')`,
     );
-    // Писатель в Europe/Moscow записал срок таймера 15:30 стенным временем (= 12:30Z).
+    // A writer in Europe/Moscow wrote the timer due time 15:30 in wall time (= 12:30Z).
     await database.pool.query(
       `INSERT INTO ${tables.outbox} (id, aggregate_type, aggregate_id, event_type, payload, status, attempts, max_attempts, next_attempt_at, created_at)
        VALUES (gen_random_uuid(), 'saga', 'n-1', 'saga.timer',
@@ -342,7 +342,7 @@ describeDb('sagaUpgradeSql: летящие экземпляры и сообще�
     const client = await database.pool.connect();
     try {
       await client.query('BEGIN');
-      // Зона сессии — другая: срок не зависит от неё.
+      // The session zone is different: the due time does not depend on it.
       await client.query(`SET LOCAL TimeZone = 'America/New_York'`);
       await client.query(first as string);
       const { rows } = await client.query<{ wake: Date }>(`SELECT wake_at AS wake FROM ${tables.instances}`);
@@ -353,7 +353,7 @@ describeDb('sagaUpgradeSql: летящие экземпляры и сообще�
     }
   });
 
-  it('outbox со временем без зоны: срок — из стенного времени зоны процесса; негодная зона — отказ', () => {
+  it('an outbox with time without a zone: the due time from the wall time of the process zone; an invalid zone is refused', () => {
     const naive = sagaUpgradeSql({
       instances: 'i',
       journal: 'j',
@@ -372,11 +372,11 @@ describeDb('sagaUpgradeSql: летящие экземпляры и сообще�
 });
 
 /**
- * Схема 0.4.0 на СУЩЕСТВУЮЩИХ таблицах 0.3.0 с данными: CHECK — NOT VALID и
- * VALIDATE, индекс по последнему движению — CONCURRENTLY; инструкции по одной,
- * вне транзакции, повторно — без отказа.
+ * The 0.4.0 schema on EXISTING 0.3.0 tables with data: CHECK as NOT VALID and
+ * VALIDATE, the last move index CONCURRENTLY; statements one at a time,
+ * outside a transaction, repeatedly without a failure.
  */
-describeDb('sagaUpgradeSql: схема 0.4.0 на таблицах 0.3.0', () => {
+describeDb('sagaUpgradeSql: the 0.4.0 schema on 0.3.0 tables', () => {
   let database: TestDatabase;
   const SCHEMA = 'saga_v030';
   const options = {
@@ -416,7 +416,7 @@ describeDb('sagaUpgradeSql: схема 0.4.0 на таблицах 0.3.0', () =>
     await database?.drop();
   });
 
-  it('данные 0.3.0 проходят проверку; после — ограничения и индекс действуют, повтор доводки ничего не ломает', async () => {
+  it('0.3.0 data passes the check; after it the constraints and the index work, a repeated upgrade breaks nothing', async () => {
     await insertInstance('a-1', SAGA_STATUS.running);
     await insertInstance('a-2', SAGA_STATUS.stuck);
     await database.pool.query(
@@ -443,7 +443,7 @@ describeDb('sagaUpgradeSql: схема 0.4.0 на таблицах 0.3.0', () =>
     expect(index).toHaveLength(1);
     expect(index[0]?.valid).toBe(true);
     expect(index[0]?.def).toContain('GREATEST(updated_at, COALESCE(wake_at, updated_at))');
-    // Новый статус принят, неизвестный и невозможные числа — отказ сервера 23514.
+    // A new status is accepted, an unknown one and impossible numbers get a server refusal 23514.
     await expect(insertInstance('b-1', SAGA_STATUS.blocked)).resolves.toBeDefined();
     for (const [id, status, attempt] of [
       ['x-1', 'bogus', 1],
@@ -458,16 +458,16 @@ describeDb('sagaUpgradeSql: схема 0.4.0 на таблицах 0.3.0', () =>
     ).rejects.toMatchObject({ code: '23514' });
   });
 
-  it('строка, нарушающая ограничение, — отказ VALIDATE с 23514, а не молча принятая схема', async () => {
+  it('a row that violates a constraint: VALIDATE fails with 23514, not a silently accepted schema', async () => {
     await insertInstance('bad-1', 'weird');
     await expect(run()).rejects.toMatchObject({ code: '23514' });
-    // Ограничение уже стоит (NOT VALID): новые строки проверяются, старая ждёт исправления.
+    // The constraint is already in place (NOT VALID): new rows are checked, the old one waits to be fixed.
     await expect(insertInstance('bad-2', 'weird')).rejects.toMatchObject({ code: '23514' });
     await database.pool.query(`UPDATE ${SCHEMA}.saga_instances SET status = 'resolved' WHERE id = 'bad-1'`);
     await run();
   });
 
-  it('команда участнику без номера шага в служебной части (чужое событие) — доводка агрегатов не падает и её не трогает', async () => {
+  it('a command to a participant without a step number in the service part (a foreign event): the aggregate upgrade does not fail and does not touch it', async () => {
     await database.pool.query(
       `INSERT INTO ${SCHEMA}.app_outbox (aggregate_type, aggregate_id, event_type, payload, next_attempt_at)
        VALUES ('saga', 'x', 'billing.other', '{"sagaCommand": {"sagaId": "x"}}', now())`,

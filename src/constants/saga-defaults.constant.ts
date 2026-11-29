@@ -1,45 +1,45 @@
 import { deepFreeze } from '../deep-freeze';
 
 /**
- * Значения по умолчанию. Повтор шага короче и реже повтора компенсации:
- * отказ шага дёшев (сага уйдёт в компенсации), а исчерпанная компенсация —
- * ручной разбор, поэтому ей дано больше попыток и длиннее паузы. Время — мс.
+ * Defaults. A step retry is shorter and rarer than a compensation retry:
+ * a step failure is cheap (the saga goes to compensations), and an exhausted compensation means
+ * manual repair, so it gets more attempts and longer pauses. Times are in ms.
  */
 export const SAGA_DEFAULTS = {
-  /** Повтор шага: попыток всего (первая + повторы), база и крышка паузы. */
+  /** Step retry: total attempts (the first + retries), the pause base and cap. */
   stepRetry: { maxAttempts: 3, backoffMs: 1_000, maxBackoffMs: 60_000 },
-  /** Повтор компенсации до `stuck`. */
+  /** Compensation retry before `stuck`. */
   compensationRetry: { maxAttempts: 5, backoffMs: 5_000, maxBackoffMs: 300_000 },
   /**
-   * Потолок локального шага без своего `timeoutMs`. Вместе с `lockTimeoutMs`
-   * (ожидание строки экземпляра) и `rollbackTimeoutMs` (ROLLBACK после отказа)
-   * обязан быть МЕНЬШЕ потолка доставки релея (`outbox.config.deliveryTimeoutMs`,
-   * у outbox по умолчанию 20 с: 12 + 5 + 2 = 19 с):
-   * иначе медленный шаг обрывает релей, отказ не записывается, доставка
-   * повторяется до DEAD, а экземпляр навсегда остаётся running. Сверяет
-   * `register` — с настройками хранилища outbox оркестратора.
+   * The ceiling of a local step without its own `timeoutMs`. Together with `lockTimeoutMs`
+   * (waiting for the instance row) and `rollbackTimeoutMs` (ROLLBACK after a failure)
+   * it must be LESS than the relay delivery ceiling (`outbox.config.deliveryTimeoutMs`,
+   * 20 s by default in outbox: 12 + 5 + 2 = 19 s):
+   * otherwise a slow step breaks the relay, the failure is not recorded, the delivery
+   * is retried until DEAD, and the instance stays running forever. `register` checks this
+   * against the settings of the orchestrator outbox store.
    */
   localStepTimeoutMs: 12_000,
-  /** Потолок ожидания блокировки строки экземпляра и прочих блокировок транзакции. */
+  /** The ceiling of waiting for the instance row lock and other transaction locks. */
   lockTimeoutMs: 5_000,
   /**
-   * Потолок ROLLBACK транзакции саги (`sagaTransactionRunner`). Откат на
-   * исправном соединении мгновенный: запрос шага не идёт дольше остатка
-   * бюджета шага, и ROLLBACK не стоит за ним. Дольше — соединение молчит и
-   * уничтожается. Входит в бюджет доставки локального шага.
+   * The ROLLBACK ceiling of a saga transaction (`sagaTransactionRunner`). A rollback on a
+   * healthy connection is instant: a step query does not run longer than the rest of the
+   * step budget, and ROLLBACK does not wait behind it. If it takes longer, the connection is silent and
+   * is destroyed. It is part of the delivery budget of a local step.
    */
   rollbackTimeoutMs: 2_000,
   /**
-   * Потолок простоя транзакции у `sagaTransactionRunner` без своей настройки
-   * (админка, CLI) — как потолок доставки релея outbox по умолчанию.
-   * Оркестратор свою транзакцию строит с потолком доставки СВОЕГО outbox.
+   * The idle ceiling of a transaction in `sagaTransactionRunner` without its own setting
+   * (the admin, the CLI): the same as the default outbox relay delivery ceiling.
+   * The orchestrator builds its transaction with the delivery ceiling of ITS OWN outbox.
    */
   idleInTransactionTimeoutMs: 20_000,
-  /** Повторов транзакции на 40001/40P01 (pg-runtime). */
+  /** Transaction retries on 40001/40P01 (pg-runtime). */
   transactionAttempts: 3,
-  /** Получатель inbox для дедупликации сообщений саги. */
+  /** The inbox consumer for deduplicating saga messages. */
   consumer: 'saga',
-  /** Длиннее — текст отказа в `last_error`, `failure` и журнале обрезается. */
+  /** A longer failure text in `last_error`, `failure` and the journal is truncated. */
   errorMaxLength: 2_000,
 } as const;
 

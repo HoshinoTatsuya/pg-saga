@@ -1,9 +1,9 @@
-/** Итог прохода сторожа (`SagaStallWatch.runOnce`). */
+/** The result of a watch pass (`SagaStallWatch.runOnce`). */
 export interface SagaStallWatchReport {
-  /** Сколько неподвижных активных проверено на DEAD ожидаемого сообщения. */
+  /** How many motionless active ones were checked for the DEAD of the expected message. */
   readonly checked: number;
-  /** id экземпляров, переведённых в `blocked` этим проходом. */
+  /** The ids of instances moved to `blocked` by this pass. */
   readonly blocked: readonly string[];
-  /** id экземпляров с НОВЫМ эпизодом `stalled` (хук вызван этим проходом). */
+  /** The ids of instances with a NEW `stalled` episode (the hook was called by this pass). */
   readonly stalled: readonly string[];
 }

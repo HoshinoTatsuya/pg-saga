@@ -1,9 +1,9 @@
 import type { SagaPhase } from './saga-phase.type';
 
 /**
- * Payload собственных событий саги (`saga.command`, `saga.timer`): какой шаг,
- * какая фаза, какая попытка и какое поколение экземпляра ждёт это сообщение.
- * `commandId` — id события и ключ inbox.
+ * The payload of the saga's own events (`saga.command`, `saga.timer`): which step,
+ * which phase, which attempt and which generation of the instance waits for this message.
+ * `commandId` is the event id and the inbox key.
  */
 export interface SagaCommandPayload {
   readonly commandId: string;

@@ -1,7 +1,7 @@
 /**
- * Полный набор запускается ТОЛЬКО через `pnpm test` (jest-groups: группы
- * ≤300 тестов, ≤2 воркера, последовательно). Прямой `jest` — для одного-двух
- * файлов и тоже с --maxWorkers=2.
+ * The full suite runs ONLY through `pnpm test` (jest-groups: groups of
+ * ≤300 tests, ≤2 workers, sequentially). Plain `jest` is for one or two
+ * files, and also with --maxWorkers=2.
  */
 
 /** @type {import('jest').Config} */
@@ -11,9 +11,9 @@ module.exports = {
   testMatch: ['**/*.spec.ts'],
   transform: { '^.+\\.ts$': ['ts-jest', { tsconfig: 'tsconfig.json' }] },
   maxWorkers: 2,
-  // Потолок каждого теста и хука явно: спеки с ожиданием (блокировки, обрыв
-  // соединения, гонка реплик) при зависании падают тестом, а не держат общую
-  // очередь прогонов.
+  // An explicit ceiling for every test and hook: specs that wait (locks, a connection
+  // break, a replica race) fail as a test when they hang instead of holding the shared
+  // run queue.
   testTimeout: 15_000,
   clearMocks: true,
   restoreMocks: true,

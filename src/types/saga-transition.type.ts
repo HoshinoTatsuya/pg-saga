@@ -4,9 +4,9 @@ import type { SagaJournalDraft } from './saga-journal-draft.type';
 import type { SagaSignal } from './saga-signal.type';
 
 /**
- * Переход экземпляра: новое состояние, записи журнала и следующая команда —
- * всё пишется ОДНОЙ транзакцией вместе с эффектами шага; хуки метрик — после
- * её фиксации.
+ * An instance transition: the new state, journal entries and the next command,
+ * all written in ONE transaction together with the step effects; the metrics hooks run after
+ * it commits.
  */
 export interface SagaTransition {
   readonly state: SagaInstanceState;

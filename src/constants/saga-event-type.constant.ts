@@ -1,10 +1,10 @@
 import { deepFreeze } from '../deep-freeze';
 
 /**
- * Типы событий outbox, которыми сага двигает сама себя (по умолчанию):
- * команда шага, таймер шага и ответ участника, записанный в тот же outbox.
- * Свои — опцией `eventTypes` оркестратора (две независимые группы саг в одной
- * базе — разные типы и разный `consumer` inbox).
+ * The outbox event types the saga uses to move itself (by default):
+ * a step command, a step timer and a participant reply written to the same outbox.
+ * Custom ones come with the orchestrator `eventTypes` option (two independent saga groups in one
+ * database need different types and a different inbox `consumer`).
  */
 export const SAGA_EVENT_TYPE = {
   command: 'saga.command',

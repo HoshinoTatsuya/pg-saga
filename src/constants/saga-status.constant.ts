@@ -1,14 +1,14 @@
 import { deepFreeze } from '../deep-freeze';
 
 /**
- * Состояния экземпляра саги. Активные — `running` (идут шаги) и
- * `compensating` (идут компенсации); конечные — `completed`, `compensated`
- * (шаг отказал, завершённые шаги компенсированы) и `resolved` (застрявший
- * разобран вручную). `stuck` — компенсация исчерпала повторы: экземпляр ждёт
- * человека и сам не двигается. `blocked` — доставка сообщения, которого
- * экземпляр ждал (команда шага или таймер ответа), ушла в DEAD outbox: сам он
- * не сдвинется никогда, ждёт человека (`SagaAdmin.retry` — шаг в той фазе, где
- * встал; `resolve`). Ставит его `SagaStallWatch`.
+ * The saga instance states. Active ones are `running` (steps are running) and
+ * `compensating` (compensations are running); final ones are `completed`, `compensated`
+ * (a step failed, the finished steps were compensated) and `resolved` (a stuck one
+ * resolved by hand). `stuck`: a compensation exhausted its retries: the instance waits for
+ * a human and does not move by itself. `blocked`: the delivery of the message the
+ * instance waited for (a step command or a reply timer) went DEAD in the outbox: it will
+ * never move by itself, it waits for a human (`SagaAdmin.retry` retries the step in the phase where it
+ * stopped; `resolve`). It is set by `SagaStallWatch`.
  */
 export const SAGA_STATUS = {
   running: 'running',

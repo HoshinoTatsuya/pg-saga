@@ -42,7 +42,7 @@ const FACTS = [
   { dispatched: false, done: true },
 ];
 
-/** Все статусы — литералом: раннер групп планирует по тексту число тестов `it.each`. */
+/** All statuses as a literal: the group runner plans the number of `it.each` tests by the text. */
 const STATUS_ROWS = [
   'running',
   'compensating',
@@ -53,15 +53,15 @@ const STATUS_ROWS = [
   'blocked',
 ] as const;
 
-describe('sagaLateReply: таблица статус × поколение × фаза × шаг × что знает журнал', () => {
-  it('выборка полна: все статусы; на статус 2 поколения × 2 фазы × 2 шага × 4 состояния журнала', () => {
+describe('sagaLateReply: a table of status × generation × phase × step × what the journal knows', () => {
+  it('the sample is complete: all statuses; per status 2 generations × 2 phases × 2 steps × 4 journal states', () => {
     expect([...STATUS_ROWS].sort()).toEqual([...STATUSES].sort());
     expect(FACTS).toHaveLength(4);
   });
 
-  // Строка таблицы на статус — все 32 сочетания сразу, сравнением целиком:
-  // запись только при «команда ушла, шаг не выполнен», что бы ни было в статусе,
-  // поколении, фазе и шаге.
+  // One table row per status, all 32 combinations at once, compared as a whole:
+  // an entry only when "the command was sent, the step is not done", whatever the status,
+  // the generation, the phase and the step.
   it.each(STATUS_ROWS)('%s', (status) => {
     const rows = [1, 0].flatMap((generation) =>
       (['execute', 'compensate'] as const).flatMap((phase) =>
@@ -78,35 +78,35 @@ describe('sagaLateReply: таблица статус × поколение × ф
 
   it.each([
     [
-      'компенсация у застрявшего',
+      'a compensation of a stuck one',
       SAGA_STATUS.stuck,
       1,
       'compensate',
-      /компенсация выполнена участником.*stuck/,
+      /the compensation was done by the participant.*stuck/,
     ],
     [
-      'успех шага после начала отката',
+      'a step success after the rollback began',
       SAGA_STATUS.compensating,
       1,
       'execute',
-      /после начала отката.*compensating/,
+      /after the rollback began.*compensating/,
     ],
     [
-      // resolved бывает и из running (замёрзший разобран без отката): «после начала отката» неверно.
-      'успех шага у разобранного вручную',
+      // resolved can also come from running (a stalled one resolved without a rollback): "after the rollback began" is wrong.
+      'a step success of one resolved by hand',
       SAGA_STATUS.resolved,
       1,
       'execute',
-      /^успех шага после ручного разбора экземпляра \(resolved\)/,
+      /^step success after the instance was resolved by hand \(resolved\)/,
     ],
     [
-      'успех поколения до ручного повтора',
+      'a success of a generation before a manual retry',
       SAGA_STATUS.running,
       0,
       'execute',
-      /поколения 0 после ручного повтора \(поколение 1\)/,
+      /generation 0 after a manual retry \(generation 1\)/,
     ],
-  ] as const)('текст записи: %s', (_name, status, generation, phase, text) => {
+  ] as const)('entry text: %s', (_name, status, generation, phase, text) => {
     const entry = sagaLateReply(instance(status), reply(generation, phase, 1), {
       dispatched: true,
       done: false,

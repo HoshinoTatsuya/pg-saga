@@ -1,9 +1,9 @@
 import type { SagaPhase } from './saga-phase.type';
 
 /**
- * Служебная часть команды удалённому участнику (`sagaCommand` в payload):
- * всё, что нужно, чтобы ответить (`sagaReplyOf`) и не выполнить шаг дважды
- * (`stepKey` — один во всех попытках).
+ * The service part of a command to a remote participant (`sagaCommand` in the payload):
+ * everything needed to reply (`sagaReplyOf`) and not to execute the step twice
+ * (`stepKey` is the same in all attempts).
  */
 export interface SagaCommandMeta {
   readonly commandId: string;
@@ -16,8 +16,8 @@ export interface SagaCommandMeta {
   readonly step: string;
   readonly attempt: number;
   readonly stepKey: string;
-  /** Воплощение экземпляра — у ключа формата 2; нет — экземпляр версии 0.1.0 (формат 1). */
+  /** The instance incarnation, for a format 2 key; absent for an instance of version 0.1.0 (format 1). */
   readonly incarnation?: number;
-  /** Ключ выполнения шага — в команде компенсации (`meta.phase === 'compensate'`). */
+  /** The step execution key, in a compensation command (`meta.phase === 'compensate'`). */
   readonly executeStepKey?: string;
 }

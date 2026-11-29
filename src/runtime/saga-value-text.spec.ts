@@ -23,27 +23,27 @@ const ADDRESS = {
   attempt: 1,
 };
 
-/** Значение, на котором `String()` бросает. */
+/** A value on which `String()` throws. */
 const bare = (): unknown => Object.create(null);
 
 /**
- * Класс «String(значение) без защиты»: каждое место, где значение извне (настройка,
- * разобранное сообщение, выход шага) попадает в текст отказа, отвечает СВОИМ
- * отказом с именем поля, а не TypeError «Cannot convert object to primitive value».
+ * The "String(value) without protection" class: every place where an external value (a setting,
+ * a parsed message, a step output) gets into a failure text answers with ITS OWN
+ * refusal naming the field, not a TypeError "Cannot convert object to primitive value".
  */
-describe('текст отказа о непреобразуемом значении', () => {
-  it('sagaValueText: объект без прототипа, сломанный toString, бросающий Proxy — текст', () => {
+describe('the failure text about an unconvertible value', () => {
+  it('sagaValueText: an object without a prototype, a broken toString, a throwing Proxy give a text', () => {
     const trap = new Proxy(
       {},
       {
         get() {
-          throw new Error('ловушка');
+          throw new Error('trap');
         },
       },
     );
     expect([sagaValueText(bare()), sagaValueText(trap), sagaValueText('x'), sagaValueText(1n)]).toEqual([
       '[object Object]',
-      '[значение не преобразуется в текст]',
+      '[the value cannot be converted to text]',
       'x',
       '1',
     ]);
@@ -55,48 +55,50 @@ describe('текст отказа о непреобразуемом значен
     ['identifier', () => identifier('f', bare()), SagaConfigError],
     ['sagaName', () => sagaName('f', bare()), SagaConfigError],
     [
-      'имя шага построителя',
+      'a builder step name',
       () => defineSaga('x', { version: 1 }).step(bare() as string, {} as never),
       SagaConfigError,
     ],
     [
-      'зона sagaUpgradeSql',
+      'the sagaUpgradeSql time zone',
       () =>
         sagaUpgradeSql({ instances: 'i', journal: 'j', outbox: 'o', outboxNaiveTimeZone: bare() as string }),
       SagaConfigError,
     ],
     [
-      'адрес сообщения',
-      () => parseSagaCommandPayload('команда', { ...ADDRESS, commandId: bare() }),
+      'a message address',
+      () => parseSagaCommandPayload('command', { ...ADDRESS, commandId: bare() }),
       SagaPayloadError,
     ],
     [
-      'фаза сообщения',
-      () => parseSagaCommandPayload('команда', { ...ADDRESS, phase: bare() }),
+      'a message phase',
+      () => parseSagaCommandPayload('command', { ...ADDRESS, phase: bare() }),
       SagaPayloadError,
     ],
-    ['целое сообщения', () => payloadCount('команда', bare(), 0), SagaPayloadError],
-    ['исход ответа', () => parseSagaReply({ ...ADDRESS, outcome: bare() }), SagaPayloadError],
+    ['a message integer', () => payloadCount('command', bare(), 0), SagaPayloadError],
+    ['a reply outcome', () => parseSagaReply({ ...ADDRESS, outcome: bare() }), SagaPayloadError],
     [
-      'поле команды участнику',
+      'a field of a command to a participant',
       () => parseSagaCommand({ sagaCommand: { ...ADDRESS, saga: bare() }, data: {} }),
       SagaPayloadError,
     ],
     [
-      'toJSON выхода бросает объект без прототипа',
+      'the output toJSON throws an object without a prototype',
       () =>
-        sagaOutput('шаг', {
+        sagaOutput('step', {
           toJSON() {
             throw Object.create(null);
           },
         }),
       SagaPayloadError,
     ],
-  ] as const)('%s — свой отказ, а не TypeError', (_name, run, kind) => {
+  ] as const)('%s: its own refusal, not a TypeError', (_name, run, kind) => {
     expect(run).toThrow(kind);
   });
 
-  it('время из базы непреобразуемым значением — отказ с причиной, а не TypeError', () => {
-    expect(() => decodeTimestamp(bare())).toThrow(/время из базы не разобрано: \[object Object\]/);
+  it('the time from the database as an unconvertible value: a refusal with a reason, not a TypeError', () => {
+    expect(() => decodeTimestamp(bare())).toThrow(
+      /the time from the database could not be parsed: \[object Object\]/,
+    );
   });
 });

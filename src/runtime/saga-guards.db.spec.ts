@@ -34,12 +34,12 @@ import { sagaMessageId } from './saga-message-id';
 import { sagaTransactionRunner } from './saga-transaction-runner';
 
 /**
- * Гарантии, которые прежде держались только кодом: каждое поле адреса
- * сообщения отсеивает чужое сообщение ПО ОТДЕЛЬНОСТИ, брошенная релеем
- * доставка не пишется отказом, шаг, игнорирующий сигнал, всё равно снимается
- * по таймауту, укороченное определение под той же версией — отказ.
+ * Guarantees that used to be held only by code: every field of the message
+ * address filters out a foreign message ON ITS OWN, a delivery abandoned by the relay
+ * is not recorded as a failure, a step that ignores the signal is still cut
+ * by the timeout, a shortened definition under the same version is refused.
  */
-describeDb('SagaOrchestrator: защитные проверки', () => {
+describeDb('SagaOrchestrator: protective checks', () => {
   let database: TestDatabase;
   let clock: TestClock;
 
@@ -65,15 +65,15 @@ describeDb('SagaOrchestrator: защитные проверки', () => {
     );
     const payload = rows[0]?.payload;
     if (payload === undefined) {
-      throw new Error('нет ждущей команды');
+      throw new Error('no waiting command');
     }
     return payload;
   };
 
   /**
-   * id сообщения — от его адреса и воплощения экземпляра, как его выдал бы
-   * оркестратор: иначе сообщение отсеет сверка id, и проверка поля по
-   * отдельности ничего бы не доказала (два рубежа маскируют друг друга).
+   * The message id is derived from its address and the instance incarnation, as the
+   * orchestrator would issue it: otherwise the id check would filter the message out, and checking a field
+   * on its own would prove nothing (two defences mask each other).
    */
   const idOf = async (
     kind: 'command' | 'remote',
@@ -92,19 +92,19 @@ describeDb('SagaOrchestrator: защитные проверки', () => {
     });
 
   it.each([
-    ['поколение', { generation: 1 }],
-    ['фаза', { phase: 'compensate' }],
-    ['шаг', { stepIndex: 1 }],
-    ['попытка', { attempt: 2 }],
-    ['воплощение (id прежнего экземпляра того же id)', {}],
-  ])('команда с чужим полем «%s» — stale, экземпляр не тронут', async (field, patch) => {
+    ['generation', { generation: 1 }],
+    ['phase', { phase: 'compensate' }],
+    ['step', { stepIndex: 1 }],
+    ['attempt', { attempt: 2 }],
+    ['incarnation (the id of a previous instance with the same id)', {}],
+  ])('a command with a foreign field "%s" is stale, the instance is untouched', async (field, patch) => {
     const definition = orderSaga(newScript());
     const replica = createReplica({ pool: database.pool, clock, definitions: [definition] });
     await replica.start(definition, 'g-cmd', { orderId: '1' });
     const address = { ...(await commandOf('g-cmd')), ...patch } as Parameters<typeof idOf>[2];
     const command = {
       ...address,
-      commandId: field.startsWith('воплощение')
+      commandId: field.startsWith('incarnation')
         ? sagaMessageId.command({ ...address, incarnation: START.getTime() })
         : await idOf('command', replica, address),
     };
@@ -115,11 +115,11 @@ describeDb('SagaOrchestrator: защитные проверки', () => {
   });
 
   it.each([
-    ['поколение', { generation: 1 }],
-    ['фаза', { phase: 'compensate' as const }],
-    ['шаг (пройденный)', { stepIndex: 0 }],
-    ['попытка (следующая)', { attempt: 2 }],
-  ])('ответ с чужим полем «%s» — stale, шаг не сдвинут', async (_field, patch) => {
+    ['generation', { generation: 1 }],
+    ['phase', { phase: 'compensate' as const }],
+    ['step (already passed)', { stepIndex: 0 }],
+    ['attempt (the next one)', { attempt: 2 }],
+  ])('a reply with a foreign field "%s" is stale, the step does not move', async (_field, patch) => {
     const billing = newBillingScript();
     billing.execute.push('silent');
     const definition = paymentSaga();
@@ -135,21 +135,21 @@ describeDb('SagaOrchestrator: защитные проверки', () => {
     }
     const sent = billing.received.at(-1);
     if (sent === undefined) {
-      throw new Error('участник не получил команду');
+      throw new Error('the participant did not get the command');
     }
     const patched = { ...sent, ...patch };
     const meta: SagaCommandMeta = { ...patched, commandId: await idOf('remote', replica, patched) };
 
     expect(await replica.orchestrator.handleReply(sagaReplyOf(meta, { ok: true }))).toBe(SAGA_HANDLED.stale);
     expect((await instanceOf(replica, 'g-reply')).stepIndex).toBe(1);
-    // Двойник: тот же ответ с полями своей попытки — применяется (поле решает само).
+    // The counterpart: the same reply with the fields of its own attempt applies (the field alone decides).
     expect(await replica.orchestrator.handleReply(sagaReplyOf(sent, { ok: true }))).toBe(
       SAGA_HANDLED.applied,
     );
     await replica.relay.stop({ deadlineMs: 1_000 });
   });
 
-  it('доставку бросил релей (сигнал доставки) — наружу без записи отказа: повторит релей', async () => {
+  it('the delivery was abandoned by the relay (the delivery signal): goes out without recording a failure: the relay will retry', async () => {
     const script = newScript();
     script.execute.set('reserve', 'hang');
     const definition = orderSaga(script);
@@ -157,9 +157,9 @@ describeDb('SagaOrchestrator: защитные проверки', () => {
     await replica.start(definition, 'g-abort', { orderId: '1' });
     const delivery = new AbortController();
     const handled = replica.orchestrator.handle('saga.command', await commandOf('g-abort'), delivery.signal);
-    setTimeout(() => delivery.abort(new Error('релей: потолок доставки')), 50);
+    setTimeout(() => delivery.abort(new Error('relay: delivery ceiling')), 50);
 
-    expect(String(await rejectionOf(handled))).toContain('потолок доставки');
+    expect(String(await rejectionOf(handled))).toContain('delivery ceiling');
     const instance = await instanceOf(replica, 'g-abort');
     expect({ attempt: instance.attempt, journal: await journalOf(replica, 'g-abort') }).toEqual({
       attempt: 1,
@@ -168,7 +168,7 @@ describeDb('SagaOrchestrator: защитные проверки', () => {
     await replica.relay.stop({ deadlineMs: 1_000 });
   });
 
-  it('шаг, не слушающий сигнал, всё равно снимается по timeoutMs (отказ по таймауту, а не вечное ожидание)', async () => {
+  it('a step that does not listen to the signal is still cut by timeoutMs (a failure by timeout, not an endless wait)', async () => {
     let calls = 0;
     const deaf = defineSaga<{ orderId: string }>('deaf', { version: 1 })
       .step('wait', {
@@ -197,33 +197,33 @@ describeDb('SagaOrchestrator: защитные проверки', () => {
   });
 
   it.each([
-    ['раннер саги (transactionKeepingFailure)', undefined],
-    // Свой раннер без защиты соединения: соединение после транзакции — в пуле,
-    // и запрос брошенного шага ушёл бы мимо транзакции или в чужую.
+    ['the saga runner (transactionKeepingFailure)', undefined],
+    // An own runner without connection protection: after the transaction the connection is in the pool,
+    // and a query of the abandoned step would go past the transaction or into someone else's.
     [
-      'свой раннер (db.transaction drizzle)',
+      'an own runner (drizzle db.transaction)',
       (pool: Pool): SagaTransactionRunner => {
         const db = drizzle(pool);
         return (work) => db.transaction(work);
       },
     ],
   ] as ReadonlyArray<readonly [string, ((pool: Pool) => SagaTransactionRunner) | undefined]>)(
-    'шаг, брошенный по таймауту (%s), пишет через tx после отказа — запрос отказан, эффекта нет, повтор доезжает',
+    'a step abandoned by a timeout (%s) writes through tx after the failure: the query is refused, no effect, the retry gets through',
     async (_label, runnerOf) => {
       let release = (): void => undefined;
       const gate = new Promise<void>((resolve) => {
         release = resolve;
       });
-      let abandoned: Promise<unknown> = Promise.resolve('шаг не запускался');
+      let abandoned: Promise<unknown> = Promise.resolve('the step did not start');
       const definition = defineSaga<{ orderId: string }>('abandoned', { version: 1 })
         .step('write', {
           execute: async ({ tx, sagaId, attempt }) => {
             if (attempt === 1) {
-              // Глух к сигналу: ждёт своего, потом пишет через tx уже закрытой транзакции.
+              // Deaf to the signal: waits for its own, then writes through tx of an already closed transaction.
               abandoned = gate
                 .then(() => recordEffect(tx, sagaId, 'write', 'execute', attempt))
                 .then(
-                  () => 'записал',
+                  () => 'written',
                   (error: unknown) => error,
                 );
               await abandoned;
@@ -247,7 +247,7 @@ describeDb('SagaOrchestrator: защитные проверки', () => {
       const outcome = await abandoned;
 
       expect({
-        outcome: outcome instanceof Error ? 'отказ' : outcome,
+        outcome: outcome instanceof Error ? 'refused' : outcome,
         effects: (
           await database.pool.query<{ attempt: number }>(
             `SELECT attempt FROM effects WHERE saga_id = 'g-abandoned' ORDER BY id`,
@@ -255,7 +255,7 @@ describeDb('SagaOrchestrator: защитные проверки', () => {
         ).rows.map((row) => row.attempt),
         journal: await journalOf(replica, 'g-abandoned'),
       }).toEqual({
-        outcome: 'отказ',
+        outcome: 'refused',
         effects: [2],
         journal: ['saga-started', 'step-timed-out:write', 'step-completed:write', 'saga-completed'],
       });
@@ -263,7 +263,7 @@ describeDb('SagaOrchestrator: защитные проверки', () => {
     },
   );
 
-  it('определение под той же версией без последнего шага — отказ с причиной, а не «экземпляр доехал»', async () => {
+  it('a definition under the same version without the last step: refused with a reason, not "the instance finished"', async () => {
     const stepsOf = (names: readonly string[]) => {
       let builder = defineSaga<{ orderId: string }>('short', { version: 1 });
       for (const name of names) {
@@ -283,12 +283,12 @@ describeDb('SagaOrchestrator: защитные проверки', () => {
     const refused = await rejectionOf(cut.orchestrator.handle('saga.command', await commandOf('g-short')));
 
     expect(refused).toBeInstanceOf(SagaDefinitionUnavailableError);
-    expect(String(refused)).toContain('разошлись');
+    expect(String(refused)).toContain('diverged');
     await old.relay.stop({ deadlineMs: 1_000 });
     await cut.relay.stop({ deadlineMs: 1_000 });
   });
 
-  it('шаг проглотил ошибку SQL и сразу вернулся — отказ шага с причиной, а не повторы доставки до DEAD', async () => {
+  it('a step swallowed an SQL error and returned at once: a step failure with a reason, not delivery retries until DEAD', async () => {
     let calls = 0;
     const swallowing = defineSaga<{ orderId: string }>('swallow', { version: 1 })
       .step('only', {
@@ -298,7 +298,7 @@ describeDb('SagaOrchestrator: защитные проверки', () => {
             try {
               await tx.execute(sql`SELECT 1 / 0`);
             } catch {
-              // «Обработал» и вернулся без единого запроса после — транзакция прервана.
+              // "Handled" it and returned without a single query after: the transaction is aborted.
             }
           }
         },
@@ -315,12 +315,12 @@ describeDb('SagaOrchestrator: защитные проверки', () => {
       failed: shown?.journal.find((entry) => entry.event === 'step-failed')?.detail,
     }).toEqual({
       status: SAGA_STATUS.completed,
-      failed: expect.stringContaining('проглотил ошибку SQL'),
+      failed: expect.stringContaining('swallowed an SQL error'),
     });
     await replica.relay.stop({ deadlineMs: 1_000 });
   });
 
-  it('шаг получает замороженную копию контекста: изменение на месте не попадает в сохранённый контекст', async () => {
+  it('a step gets a frozen copy of the context: an in-place change does not get into the saved context', async () => {
     let threw = false;
     const mutating = defineSaga<{ orderId: string }>('mutating', { version: 1 })
       .step('a', { execute: async () => ({ items: [1] }) })
@@ -345,7 +345,7 @@ describeDb('SagaOrchestrator: защитные проверки', () => {
     await replica.relay.stop({ deadlineMs: 1_000 });
   });
 
-  it('stepIndex вне шагов экземпляра (строку правили руками) — отказ с причиной, а не голый Error', async () => {
+  it('stepIndex outside the instance steps (the row was edited by hand): refused with a reason, not a bare Error', async () => {
     const definition = orderSaga(newScript());
     const replica = createReplica({ pool: database.pool, clock, definitions: [definition] });
     await replica.start(definition, 'g-index', { orderId: '1' });
@@ -355,11 +355,11 @@ describeDb('SagaOrchestrator: защитные проверки', () => {
 
     const refused = await rejectionOf(replica.orchestrator.handle('saga.command', command));
     expect(refused).toBeInstanceOf(SagaDefinitionUnavailableError);
-    expect(String(refused)).toContain('вне шагов');
+    expect(String(refused)).toContain('is outside the steps');
     await replica.relay.stop({ deadlineMs: 1_000 });
   });
 
-  it('срезы: limit сверх потолка, окно stats из будущего, поколение сверх int4 — отказ до запроса и записи', async () => {
+  it('snapshots: limit above the ceiling, a stats window from the future, a generation above int4: refused before the query and the write', async () => {
     const definition = orderSaga(newScript());
     const replica = createReplica({ pool: database.pool, clock, definitions: [definition] });
     await expect(replica.admin.list({ limit: 10_001 })).rejects.toThrow(SagaConfigError);
@@ -380,7 +380,7 @@ describeDb('SagaOrchestrator: защитные проверки', () => {
     await other.relay.stop({ deadlineMs: 1_000 });
   });
 
-  it('отметка inbox ставится по часам оркестратора, а не по настенным', async () => {
+  it('the inbox mark is set by the orchestrator clock, not by the wall clock', async () => {
     const definition = orderSaga(newScript());
     const replica = createReplica({ pool: database.pool, clock, definitions: [definition] });
     await replica.start(definition, 'g-clock', { orderId: '1' });
@@ -389,13 +389,13 @@ describeDb('SagaOrchestrator: защитные проверки', () => {
     const { rows } = await database.pool.query<{ latest: Date }>(
       `SELECT max(processed_at) AS latest FROM ${TEST_TABLES.inbox}`,
     );
-    // Часы теста стоят в START (+ паузы повтора); настенные — сегодня.
+    // The test clock stands at START (+ retry pauses); the wall clock is today.
     expect(rows[0]?.latest.getTime()).toBeLessThanOrEqual(clock.now.getTime());
     expect(rows[0]?.latest.getTime()).toBeGreaterThanOrEqual(START.getTime());
     await replica.relay.stop({ deadlineMs: 1_000 });
   });
 
-  it('sagaTransactionRunner: lockTimeoutMs — потолок блокировок внутри транзакции саги', async () => {
+  it('sagaTransactionRunner: lockTimeoutMs is the lock ceiling inside a saga transaction', async () => {
     const replica = createReplica({ pool: database.pool, clock, definitions: [] });
     const run = sagaTransactionRunner(replica.db, { lockTimeoutMs: 1_234 });
     const seen = await run(async (tx) => {
@@ -407,7 +407,7 @@ describeDb('SagaOrchestrator: защитные проверки', () => {
     await replica.relay.stop({ deadlineMs: 1_000 });
   });
 
-  it('ответ на ЛОКАЛЬНЫЙ шаг с id, которого экземпляр не выдавал, — stale, а не «вид шага сменили»', async () => {
+  it('a reply to a LOCAL step with an id the instance did not issue is stale, not "the step kind was changed"', async () => {
     const definition = orderSaga(newScript());
     const replica = createReplica({ pool: database.pool, clock, definitions: [definition] });
     await replica.start(definition, 'g-local', { orderId: '1' });
@@ -425,7 +425,7 @@ describeDb('SagaOrchestrator: защитные проверки', () => {
     await replica.relay.stop({ deadlineMs: 1_000 });
   });
 
-  it('успех КОМПЕНСАЦИИ с данными, которых не сохранить (NUL), — компенсация выполнена: данные компенсации в контекст не идут', async () => {
+  it('a COMPENSATION success with data that cannot be saved (NUL): the compensation is done: compensation data does not go into the context', async () => {
     const billing = newBillingScript();
     billing.execute.push('silent', 'silent');
     billing.compensate.push('silent');
@@ -442,7 +442,7 @@ describeDb('SagaOrchestrator: защитные проверки', () => {
         await replica.relay.runOnce();
       }
     };
-    // Попытка 1 молчит → таймер → пауза → попытка 2 молчит → таймер → возврат (молчит).
+    // Attempt 1 is silent → timer → pause → attempt 2 is silent → timer → refund (silent).
     await passes(6);
     clock.now = new Date(clock.now.getTime() + 30_001);
     await passes(3);
@@ -453,7 +453,7 @@ describeDb('SagaOrchestrator: защитные проверки', () => {
     expect((await instanceOf(replica, 'g-comp-data')).status).toBe(SAGA_STATUS.compensating);
     const refund = billing.received.find((meta) => meta.phase === 'compensate');
     if (refund === undefined) {
-      throw new Error('участник не получил возврат');
+      throw new Error('the participant did not get the refund');
     }
     const before = (await instanceOf(replica, 'g-comp-data')).context;
     expect(
@@ -474,11 +474,11 @@ describeDb('SagaOrchestrator: защитные проверки', () => {
     await replica.relay.stop({ deadlineMs: 1_000 });
   });
 
-  it('SQL шага отменён сервером (57014) раньше таймера процесса — отказ по ТАЙМАУТУ, а не обычный отказ', async () => {
+  it('the step SQL was cancelled by the server (57014) before the process timer: a failure by TIMEOUT, not an ordinary failure', async () => {
     const definition = defineSaga<{ orderId: string }>('server-timeout', { version: 1 })
       .step('a', {
         execute: async ({ tx }) => {
-          // Свой потолок короче таймера шага: сервер снимет запрос первым.
+          // An own ceiling shorter than the step timer: the server cancels the query first.
           await tx.execute(sql`SELECT set_config('statement_timeout', '50ms', true)`);
           await tx.execute(sql`SELECT pg_sleep(2)`);
         },

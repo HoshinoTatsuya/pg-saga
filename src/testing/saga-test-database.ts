@@ -7,16 +7,16 @@ import { Client, Pool } from 'pg';
 import { sagaTablesSql } from '../schema/saga-tables-sql';
 import { dropDatabase } from './drop-database';
 
-/** Адрес суперпользователя: `pnpm test` поднимает postgres:17 в docker. */
+/** The superuser address: `pnpm test` starts postgres:17 in docker. */
 export const PG_TEST_URL = process.env.PG_TEST_URL;
 
-/** Без адреса набор пропускается, и jest-assert-no-skipped валит прогон. */
+/** Without an address the suite is skipped, and jest-assert-no-skipped fails the run. */
 export const describeDb = PG_TEST_URL ? describe : describe.skip;
 
-/** Имена таблиц тестовой базы. */
+/** Table names of the test database. */
 export const TEST_TABLES = {
   outbox: 'app_outbox',
-  /** Outbox со временем БЕЗ зоны (`OUTBOX_TIMESTAMP.naiveLocal`) — вторая форма таблицы. */
+  /** An outbox with time WITHOUT a zone (`OUTBOX_TIMESTAMP.naiveLocal`): the second table shape. */
   naiveOutbox: 'app_outbox_naive',
   inbox: 'app_inbox',
   instances: 'saga_instances',
@@ -24,10 +24,10 @@ export const TEST_TABLES = {
 } as const;
 
 /**
- * Отдельная база набора под РОЛЬЮ ПРИЛОЖЕНИЯ — без суперправ, владельцем своей
- * базы: суперпользователь обходит права, и проверка под ним была бы зелёной
- * по неправильной причине. `adminUrl` — суперпользователь той же базы: для
- * фикстур, которым нужна чужая роль (обрыв чужого соединения).
+ * A separate suite database under the APPLICATION ROLE: without superuser rights, the owner of its
+ * database: a superuser bypasses permissions, and a check under it would be green
+ * for the wrong reason. `adminUrl` is the superuser of the same database: for
+ * fixtures that need a foreign role (breaking someone else's connection).
  */
 export interface TestDatabase {
   readonly url: string;
@@ -35,7 +35,7 @@ export interface TestDatabase {
   readonly role: string;
   readonly pool: Pool;
   readonly db: NodePgDatabase;
-  /** Ещё один пул той же базы — «вторая реплика» со своими соединениями. */
+  /** One more pool of the same database: a "second replica" with its own connections. */
   newPool(max?: number): Pool;
   drop(): Promise<void>;
 }
@@ -61,7 +61,7 @@ export const createTestDatabase = async (): Promise<TestDatabase> => {
   const pools: Pool[] = [];
   const newPool = (max = 10): Pool => {
     const pool = new Pool({ connectionString: url.toString(), max });
-    // Соединение, оборванное сервером в простое, не роняет процесс набора.
+    // A connection broken by the server while idle does not crash the suite process.
     pool.on('error', () => undefined);
     pools.push(pool);
     return pool;
@@ -71,7 +71,7 @@ export const createTestDatabase = async (): Promise<TestDatabase> => {
     'SELECT rolsuper AS superuser FROM pg_roles WHERE rolname = current_user',
   );
   if (rows[0]?.superuser !== false) {
-    throw new Error('тестовая роль оказалась суперпользователем: проверки прав ничего не доказали бы');
+    throw new Error('the test role turned out to be a superuser: the permission checks would prove nothing');
   }
   return {
     url: url.toString(),
@@ -91,13 +91,13 @@ export const createTestDatabase = async (): Promise<TestDatabase> => {
   };
 };
 
-/** Таблицы outbox, inbox, саги и эффектов шагов — DDL библиотек, как в миграции потребителя. */
+/** The outbox, inbox, saga and step effect tables: the libraries' DDL, as in a consumer migration. */
 export const createSagaSchema = async (pool: Pool): Promise<void> => {
   for (const ddl of [
     outboxTableSql({
       name: TEST_TABLES.outbox,
       timestamps: OUTBOX_TIMESTAMP.zoned,
-      // Порядок по агрегату: спеки гоняют сагу и на outbox с ordering: aggregate.
+      // Ordering by aggregate: the specs also run the saga on an outbox with ordering: aggregate.
       indexNames: {
         aggregateOrder: `${TEST_TABLES.outbox}_aggregate_order`,
         fairness: `${TEST_TABLES.outbox}_fairness`,
@@ -120,25 +120,25 @@ export const createSagaSchema = async (pool: Pool): Promise<void> => {
   );
 };
 
-/** Очистить всё между проверками. */
+/** Clean everything between checks. */
 export const truncateSagaSchema = async (pool: Pool): Promise<void> => {
   await pool.query(
     `TRUNCATE ${TEST_TABLES.outbox}, ${TEST_TABLES.naiveOutbox}, ${TEST_TABLES.inbox}, ${TEST_TABLES.journal}, ${TEST_TABLES.instances}, effects`,
   );
 };
 
-/** Отказ промиса → сам отказ; успех — ошибка проверки. */
+/** A promise rejection → the rejection itself; a success is a check error. */
 export const rejectionOf = async (work: Promise<unknown>): Promise<unknown> =>
   work.then(
     () => {
-      throw new Error('ожидался отказ');
+      throw new Error('a rejection was expected');
     },
     (error: unknown) => error,
   );
 
 /**
- * Ждёт, пока `count` запросов с `fragment` встанут в ожидание блокировки.
- * Опрос базы, а не таймер: проверка продолжается, когда гонка УЖЕ выстроена.
+ * Waits until `count` queries with `fragment` are waiting for a lock.
+ * Polling the database, not a timer: the check continues when the race is ALREADY set up.
  */
 export const waitForLockWaiters = async (pool: Pool, fragment: string, count: number): Promise<void> => {
   for (let attempt = 0; attempt < 400; attempt += 1) {
@@ -154,5 +154,5 @@ export const waitForLockWaiters = async (pool: Pool, fragment: string, count: nu
       setTimeout(resolve, 25);
     });
   }
-  throw new Error(`не дождались ${count} запросов «${fragment}» в ожидании блокировки`);
+  throw new Error(`${count} queries "${fragment}" did not start waiting for a lock`);
 };

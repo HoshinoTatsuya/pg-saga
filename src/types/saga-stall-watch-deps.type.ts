@@ -5,29 +5,29 @@ import type { SagaMetrics } from './saga-metrics.type';
 import type { SagaTableNames } from './saga-table-names.type';
 import type { SagaTransactionRunner } from './saga-transaction-runner.type';
 
-/** Зависимости сторожа (`SagaStallWatch`). */
+/** Dependencies of the watch (`SagaStallWatch`). */
 export interface SagaStallWatchDeps {
   readonly db: OutboxExecutor;
-  /** Своя транзакция перевода в `blocked` (`sagaTransactionRunner(db)`): строка экземпляра — под блокировкой. */
+  /** An own transaction for moving to `blocked` (`sagaTransactionRunner(db)`): the instance row is under a lock. */
   readonly transaction: SagaTransactionRunner;
-  /** Outbox той же базы, в которую пишет оркестратор: DEAD ожидаемого сообщения ищется по его id. */
+  /** The outbox of the same database the orchestrator writes to: the DEAD of the expected message is looked up by its id. */
   readonly outbox: Pick<OutboxStore, 'deadLetters'>;
   readonly tables: SagaTableNames;
   /**
-   * Порог `stalled`, мс: активный экземпляр не двигался дольше (после `wake_at`),
-   * а DEAD его сообщения нет. Больше самого долгого шага с паузами повтора и
-   * худшего отставания релея.
+   * The `stalled` threshold in ms: an active instance has not moved for longer (after `wake_at`),
+   * and there is no DEAD of its message. Longer than the longest step with retry pauses and
+   * the worst relay lag.
    */
   readonly stalledAfterMs: number;
   /**
-   * С какого простоя проверять DEAD ожидаемого сообщения, мс (по умолчанию 0 —
-   * любого неподвижного после `wake_at`). DEAD раньше исчерпания попыток outbox
-   * не бывает: порог только сужает выборку прохода.
+   * From what idle time to check the DEAD of the expected message, ms (0 by default:
+   * any motionless one after `wake_at`). A DEAD before the outbox attempts are exhausted
+   * does not happen: the threshold only narrows the selection of a pass.
    */
   readonly blockAfterMs?: number;
-  /** Экземпляров за проход (по умолчанию 100): выборка идёт по кругу курсором. */
+  /** Instances per pass (100 by default): the selection goes around the circle by a cursor. */
   readonly batchSize?: number;
-  /** Хуки `blocked` и `stalled` (остальные сторож не зовёт). */
+  /** The `blocked` and `stalled` hooks (the watch does not call the others). */
   readonly metrics?: Pick<SagaMetrics, 'blocked' | 'stalled'>;
   readonly logger?: SagaLogger;
   readonly clock?: () => Date;

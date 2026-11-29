@@ -3,10 +3,10 @@ import { sagaErrorPart } from './saga-error-part';
 import { SAGA_ERROR_TEXT } from './saga-error-text-patterns.constant';
 
 /**
- * Текст отказа для журнала и `last_error`: сообщение и код (SQLSTATE) по цепочке
- * `cause` — обёртка драйвера с SQL и параметрами пропускается, причина остаётся.
- * Без NUL и без непарных суррогатов (U+FFFD вместо них), обрезано по потолку,
- * суррогатная пара не разрезается. Не бросает ни на каком значении.
+ * The failure text for the journal and `last_error`: the message and code (SQLSTATE) along the
+ * `cause` chain: the driver wrapper with SQL and parameters is skipped, the cause stays.
+ * Without NUL and without lone surrogates (U+FFFD instead of them), truncated at the ceiling,
+ * a surrogate pair is not split. It does not throw on any value.
  */
 export const sagaErrorText = (error: unknown, max: number = SAGA_DEFAULTS.errorMaxLength): string => {
   const parts: string[] = [];
@@ -23,12 +23,12 @@ export const sagaErrorText = (error: unknown, max: number = SAGA_DEFAULTS.errorM
     try {
       current = (current as { cause?: unknown }).cause;
     } catch {
-      // Чтение причины бросило (Proxy): цепочка кончается здесь.
+      // Reading the cause threw (Proxy): the chain ends here.
       current = undefined;
     }
   }
-  // Пусто — либо была только обёртка запроса (её текст скрыт: несёт параметры),
-  // либо отказ без описания (`abort()` без причины, `undefined`): не путать.
+  // Empty means either there was only the query wrapper (its text is hidden: it carries parameters),
+  // or a failure without a description (`abort()` without a reason, `undefined`): do not confuse them.
   let wrapperOnly: unknown;
   try {
     wrapperOnly = (error as { message?: unknown } | null)?.message;
@@ -39,10 +39,10 @@ export const sagaErrorText = (error: unknown, max: number = SAGA_DEFAULTS.errorM
     parts.length > 0
       ? parts.join(' ← ')
       : typeof wrapperOnly === 'string' && SAGA_ERROR_TEXT.queryWrapper.test(wrapperOnly)
-        ? 'отказ запроса (текст драйвера скрыт: несёт параметры)'
-        : 'отказ без описания';
-  // NUL и непарная половина суррогатной пары — jsonb не примет ни то, ни другое
-  // (22P05/22P02 посреди транзакции перехода или ответа участника).
+        ? 'query failure (the driver text is hidden: it carries parameters)'
+        : 'failure without a description';
+  // NUL and a lone half of a surrogate pair: jsonb accepts neither
+  // (22P05/22P02 in the middle of a transition transaction or a participant reply).
   const clean = raw.replaceAll('\u0000', '').toWellFormed();
   if (clean.length <= max) {
     return clean;

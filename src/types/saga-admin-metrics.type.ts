@@ -1,16 +1,16 @@
 import type { SagaStatus } from './saga-status.type';
 
 /**
- * Хук ручного разбора: вызывается ПОСЛЕ фиксации (откатившееся действие не
- * считается); отказ хука проглатывается — наблюдение не ломает разбор.
+ * A manual repair hook: called AFTER commit (an action that rolled back does not
+ * count); a hook failure is swallowed: observation does not break the repair.
  */
 export interface SagaAdminMetrics {
   manualRetry?(event: {
     readonly saga: string;
     readonly sagaId: string;
-    /** Состояние до повтора: `stuck`, `blocked` или активное (замёрзший, `stalledForMs`). */
+    /** The state before the retry: `stuck`, `blocked` or an active one (stalled, `stalledForMs`). */
     readonly from: SagaStatus;
-    /** Повтор замёрзшего активного (`stalledForMs`), а не застрявшего или вставшего. */
+    /** A retry of a stalled active one (`stalledForMs`), not of a stuck or stopped one. */
     readonly stalled: boolean;
     readonly contextPatched: boolean;
   }): void;

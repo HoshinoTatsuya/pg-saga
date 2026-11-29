@@ -20,13 +20,13 @@ import { SAGA_LAST_MOVE_SQL } from './saga-last-move-sql';
 import { sagaTableNamesOf } from './saga-table-names-of';
 
 /**
- * Таблицы саги для схемы drizzle потребителя — те же, что `sagaTablesSql`:
- * экземпляры и журнал шагов. Оркестратору схема не нужна (он пишет сырым
- * SQL), она нужна миграциям drizzle-kit и чтению из кода приложения.
+ * The saga tables for the consumer drizzle schema, the same as `sagaTablesSql`:
+ * instances and the step journal. The orchestrator does not need the schema (it writes raw
+ * SQL), it is needed by drizzle-kit migrations and by reading from application code.
  */
 export const defineSagaTables = (options: SagaTablesOptions) => {
   const n = sagaTableNamesOf(options);
-  // Своя схема — таблицы drizzle в ней же, что и DDL `sagaTablesSql`.
+  // An own schema: the drizzle tables are in the same one as the `sagaTablesSql` DDL.
   const table = (n.schema === undefined ? pgTable : pgSchema(n.schema).table) as typeof pgTable;
   const time = (name: string) => timestamp(name, { withTimezone: true, mode: 'date' });
   const instances = table(
@@ -35,7 +35,7 @@ export const defineSagaTables = (options: SagaTablesOptions) => {
       id: varchar('id', { length: 128 }).notNull(),
       name: varchar('name', { length: 64 }).notNull(),
       version: integer('version').notNull(),
-      // Массив имён — экземпляр версии 0.1.0; `{ names, stepKeyFormat, incarnation }` — текущей.
+      // An array of names is an instance of version 0.1.0; `{ names, stepKeyFormat, incarnation }` is the current one.
       steps: jsonb('steps')
         .$type<string[] | { names: string[]; stepKeyFormat: 2; incarnation: number }>()
         .notNull(),

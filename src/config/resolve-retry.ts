@@ -2,7 +2,7 @@ import type { SagaResolvedRetry } from '../types/saga-resolved-retry.type';
 import type { SagaRetryOptions } from '../types/saga-retry-options.type';
 import { integer } from './config-integer';
 
-/** Повтор с подстановкой значений по умолчанию; крышка паузы не меньше базы. */
+/** A retry with defaults filled in; the pause cap is no less than the base. */
 export const resolveRetry = (
   field: string,
   options: SagaRetryOptions | undefined,

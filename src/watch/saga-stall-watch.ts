@@ -17,24 +17,24 @@ import type { SagaStallWatchDeps } from '../types/saga-stall-watch-deps.type';
 import type { SagaStallWatchReport } from '../types/saga-stall-watch-report.type';
 
 /**
- * Сторож активных экземпляров — запускается по расписанию (`runOnce`):
+ * The watch of active instances, run on a schedule (`runOnce`):
  *
- *  - `blocked`: экземпляр стоит, а сообщение, которого он ждёт ИМЕННО по своему
- *    адресу (команда шага его поколения, фазы, шага и попытки — или таймер
- *    ответа удалённого шага), ушло в DEAD outbox. Сам экземпляр об этом не
- *    узнает никогда: переводится в `blocked`, в журнал — `delivery-dead` с id
- *    и причиной DEAD, хук `blocked`. Сообщение ищется по его id (он выведен из
- *    адреса и воплощения), а не по экземпляру: DEAD прошлой попытки или
- *    поколения живой экземпляр не останавливает;
- *  - `stalled`: активный экземпляр не двигается дольше `stalledAfterMs`, а
- *    DEAD его сообщения нет — хук `stalled`, один раз на эпизод в процессе.
- *    Повтора сторож не делает: живой долгий шаг иначе запустился бы второй раз.
+ *  - `blocked`: the instance stands still, and the message it waits for EXACTLY by its
+ *    address (the step command of its generation, phase, step and attempt, or the reply
+ *    timer of a remote step) went DEAD in the outbox. The instance itself will never
+ *    learn of it: it is moved to `blocked`, the journal gets `delivery-dead` with the id
+ *    and the DEAD reason, the `blocked` hook fires. The message is looked up by its id (it is derived from the
+ *    address and the incarnation), not by the instance: a DEAD of a past attempt or
+ *    generation does not stop a live instance;
+ *  - `stalled`: an active instance has not moved for longer than `stalledAfterMs`, and
+ *    there is no DEAD of its message: the `stalled` hook, once per episode in the process.
+ *    The watch does not retry: a live long step would otherwise start a second time.
  *
- * Проход берёт `batchSize` неподвижных активных по кругу (курсор по моменту
- * последнего движения и id — в памяти процесса): за несколько проходов
- * проверены все. Перевод в `blocked` — своей транзакцией под блокировкой
- * строки и только если экземпляр всё ещё ждёт тот же адрес. Сторожей может
- * быть несколько: второй увидит уже `blocked` и ничего не сделает.
+ * A pass takes `batchSize` motionless active ones around the circle (a cursor by the moment of the
+ * last move and the id, in process memory): within several passes
+ * all are checked. Moving to `blocked` is done by an own transaction under the row
+ * lock and only if the instance still waits for the same address. There may be several
+ * watches: the second one sees it already `blocked` and does nothing.
  */
 export class SagaStallWatch {
   private readonly _store: SagaStore;
@@ -47,16 +47,16 @@ export class SagaStallWatch {
 
   private readonly _batchSize: number;
 
-  /** Курсор прохода по кругу: последний проверенный (движение, id); `null` — с начала. */
+  /** The cursor of the pass around the circle: the last checked (move, id); `null` means from the start. */
   private _cursor: { readonly at: Date; readonly id: string } | null = null;
 
-  /** Курсор круга `stalled` — отдельный от круга `blocked` (у них разные пороги неподвижности). */
+  /** The cursor of the `stalled` circle, separate from the `blocked` circle (they have different motionlessness thresholds). */
   private _stalledCursor: { readonly at: Date; readonly id: string } | null = null;
   /**
-   * Эпизоды `stalled`, о которых уже сказано: ключ — экземпляр, адрес и момент
-   * движения. `_reported` — итог прошлого полного круга, `_round` — набирается
-   * в текущем; на конце круга круг становится итогом: сдвинувшиеся забыты,
-   * память не больше числа неподвижных.
+   * The `stalled` episodes already reported: the key is the instance, the address and the moment of the
+   * move. `_reported` is the result of the previous full circle, `_round` is collected
+   * in the current one; at the end of the circle the round becomes the result: those that moved are forgotten,
+   * the memory is no larger than the number of motionless ones.
    */
   private _reported = new Set<string>();
   private _round = new Set<string>();
@@ -71,14 +71,17 @@ export class SagaStallWatch {
         : durationMs('blockAfterMs', _deps.blockAfterMs);
     this._batchSize = integer('batchSize', _deps.batchSize ?? 100, 1);
     if (this._batchSize > SAGA_LIMIT.listLimit) {
-      throw new SagaConfigError('batchSize', `не больше ${SAGA_LIMIT.listLimit}`);
+      throw new SagaConfigError('batchSize', `no more than ${SAGA_LIMIT.listLimit}`);
     }
     if (typeof (_deps.outbox as { deadLetters?: unknown } | undefined)?.deadLetters !== 'function') {
-      throw new SagaConfigError('outbox', 'сторожу нужен OutboxStore той же базы (deadLetters)');
+      throw new SagaConfigError(
+        'outbox',
+        'the watch needs an OutboxStore of the same database (deadLetters)',
+      );
     }
   }
 
-  /** Один проход: `blocked` по DEAD ожидаемого сообщения, затем эпизоды `stalled`. */
+  /** One pass: `blocked` by the DEAD of the expected message, then the `stalled` episodes. */
   public async runOnce(now: Date = this._clock()): Promise<SagaStallWatchReport> {
     const candidates = await this._store.idleActive(
       this._deps.db,
@@ -87,7 +90,7 @@ export class SagaStallWatch {
       this._batchSize,
     );
     const last = candidates.at(-1);
-    // Конец круга — следующий проход с начала.
+    // The end of the circle: the next pass starts from the beginning.
     this._cursor =
       last === undefined || candidates.length < this._batchSize
         ? null
@@ -115,7 +118,7 @@ export class SagaStallWatch {
     return { checked: candidates.length, blocked, stalled: await this._stalled(now, new Set(blocked)) };
   }
 
-  /** Перевести в `blocked`, если экземпляр под блокировкой всё ещё ждёт тот же адрес. */
+  /** Move to `blocked` if the instance under the lock still waits for the same address. */
   private async _block(seen: SagaInstance, message: OutboxMessage): Promise<boolean> {
     const phase = seen.status === SAGA_STATUS.running ? SAGA_PHASE.execute : SAGA_PHASE.compensate;
     const step = seen.steps[seen.stepIndex] ?? `#${seen.stepIndex}`;
@@ -159,7 +162,7 @@ export class SagaStallWatch {
             step: instance.steps[instance.stepIndex] ?? null,
             attempt: instance.attempt,
             generation: instance.generation,
-            detail: sagaErrorText(`${message.eventType} ${message.id}: ${error ?? 'причины нет'}`),
+            detail: sagaErrorText(`${message.eventType} ${message.id}: ${error ?? 'no reason'}`),
           },
         ],
         at,
@@ -184,11 +187,11 @@ export class SagaStallWatch {
   }
 
   /**
-   * Новые эпизоды `stalled`: о прежних (тот же адрес и момент движения) не
-   * повторяется. Срез — `batchSize` неподвижных по кругу (курсор), так что при
-   * неподвижных больше среза за несколько проходов сказано о каждом. Эпизод
-   * считается сказанным, только если хук не отказал: отказавший повторится на
-   * следующем проходе.
+   * New `stalled` episodes: previous ones (the same address and move moment) are not
+   * repeated. The snapshot is `batchSize` motionless ones around the circle (a cursor), so with
+   * more motionless ones than a snapshot each one is reported within several passes. An episode
+   * counts as reported only if the hook did not fail: a failed one repeats on
+   * the next pass.
    */
   private async _stalled(now: Date, skip: ReadonlySet<string>): Promise<string[]> {
     const stalled = await this._store.idleActive(
@@ -240,22 +243,22 @@ export class SagaStallWatch {
     return fresh;
   }
 
-  /** Вызвать хук наблюдения; `false` — хук отказал (отказ в журнал, сторож не ломается). */
+  /** Call an observation hook; `false` means the hook failed (the failure goes to the log, the watch does not break). */
   private _call(kind: string, hook: () => void): boolean {
     try {
       hook();
       return true;
     } catch (error) {
       try {
-        this._deps.logger?.warn(`[pg-saga] хук сторожа ${kind} отказал: ${sagaErrorText(error)}`);
+        this._deps.logger?.warn(`[pg-saga] watch hook ${kind} failed: ${sagaErrorText(error)}`);
       } catch {
-        // Наблюдение не вправе ломать сторожа.
+        // Observation has no right to break the watch.
       }
       return false;
     }
   }
 
-  /** id сообщений, которых ждёт экземпляр по своему адресу: команда шага и таймер ответа. */
+  /** The ids of messages the instance waits for by its address: the step command and the reply timer. */
   private static _awaited(instance: SagaInstance): { command: string; timer: string } {
     const key: SagaMessageKey = {
       sagaId: instance.id,

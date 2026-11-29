@@ -1,12 +1,12 @@
 import type { SagaPhase } from './saga-phase.type';
 
 /**
- * Чем различаются сообщения саги: экземпляр, его воплощение, поколение, фаза,
- * шаг, попытка. `incarnation` — воплощение экземпляра (случайное целое при
- * старте): id саги можно занять снова после `prune`, и без него первая
- * команда нового экземпляра совпала бы с командой прежнего — outbox счёл бы
- * её дублем, inbox уже обработанной, и сага не поехала бы никогда. `null` —
- * формат id без воплощения: так их выдаёт экземпляр версии 0.1.0.
+ * What distinguishes saga messages: the instance, its incarnation, generation, phase,
+ * step, attempt. `incarnation` is the instance incarnation (a random integer at
+ * start): a saga id can be taken again after `prune`, and without it the first
+ * command of a new instance would coincide with a command of the previous one: the outbox would consider
+ * it a duplicate, the inbox already handled, and the saga would never move. `null` is
+ * the id format without an incarnation: that is how an instance of version 0.1.0 issues them.
  */
 export interface SagaMessageKey {
   readonly sagaId: string;

@@ -1,25 +1,25 @@
 import { sagaStatementCeilingSql } from './saga-statement-ceiling-sql';
 
 /**
- * Тень транзакции drizzle для шага: тот же объект (прототипом), но сессия — с
- * соединением, которое перед КАЖДЫМ запросом ставит `statement_timeout` в
- * остаток бюджета шага (`remaining`, мс; нет остатка — он бросает), если свой
- * потолок шага не короче (`sagaStatementCeilingSql`). Так потолок
- * получают `execute`, построители (`tx.insert(...)`), вложенная транзакция —
- * всё, что идёт через сессию транзакции. Реляционные запросы `tx.query.*`
- * держат сессию со своего построения: им остаётся потолок шага целиком.
+ * A shadow of the drizzle transaction for a step: the same object (by prototype), but the session has a
+ * connection that before EVERY query sets `statement_timeout` to the
+ * rest of the step budget (`remaining`, ms; when nothing is left it throws), unless the step's own
+ * ceiling is shorter (`sagaStatementCeilingSql`). This way the ceiling applies to
+ * `execute`, the builders (`tx.insert(...)`), a nested transaction:
+ * everything that goes through the transaction session. Relational queries `tx.query.*`
+ * keep the session from their construction: they get the whole step ceiling.
  *
- * Без остатка-потолка запрос, начатый за миг до потолка шага, шёл бы на
- * сервере весь потолок: отмена ожидания в процессе запрос не останавливает,
- * ROLLBACK встаёт за ним, а запись отказа не дожидается строки экземпляра —
- * отказ не записан, шаг повторяется на каждой доставке до DEAD. Отмена с
- * другого соединения (`pg_cancel_backend`) не годится: под пулером в
- * transaction mode она может попасть в чужой запрос и требует свободного
- * соединения, которого под нагрузкой нет.
+ * Without the remaining-budget ceiling, a query started a moment before the step ceiling would run on the
+ * server for the whole ceiling: cancelling the wait in the process does not stop the query,
+ * ROLLBACK waits behind it, and recording the failure does not get the instance row in time:
+ * the failure is not recorded, the step is retried on every delivery until DEAD. Cancelling from
+ * another connection (`pg_cancel_backend`) does not work: behind a pooler in
+ * transaction mode it may hit someone else's query, and it needs a free
+ * connection, which there is none of under load.
  *
- * Установка идёт в очередь соединения перед запросом (pg шлёт запросы одного
- * соединения по порядку): лишнего ожидания нет, а прерванная транзакция
- * откажет и самому запросу. Не drizzle (нет `session.client.query`) — `null`.
+ * The setting is queued on the connection before the query (pg sends the queries of one
+ * connection in order): there is no extra wait, and an aborted transaction
+ * fails the query itself too. Not drizzle (no `session.client.query`): `null`.
  */
 export const sagaBudgetedTransaction = <T extends object>(
   tx: T,

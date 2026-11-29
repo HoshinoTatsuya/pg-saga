@@ -1,8 +1,8 @@
 /**
- * `steps` — массив имён (экземпляр версии 0.1.0: воплощения нет, id сообщений
- * и ключ шага — её формата) или `{ names, stepKeyFormat: 2, incarnation }`.
- * Строка формата 2 без воплощения (сборка до соли воплощения) получает
- * воплощение по моменту создания — так были выведены её id и ключи.
+ * `steps` is an array of names (an instance of version 0.1.0: no incarnation, the message ids
+ * and the step key are of its format) or `{ names, stepKeyFormat: 2, incarnation }`.
+ * A format 2 row without an incarnation (a build before the incarnation salt) gets
+ * the incarnation from the creation moment: that is how its ids and keys were derived.
  */
 export const decodeSagaSteps = (
   raw: unknown,

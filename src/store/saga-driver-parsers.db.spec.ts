@@ -13,11 +13,11 @@ import {
 import { newScript, orderSaga } from '../testing/test-sagas';
 
 /**
- * Приложение вправе переопределить ГЛОБАЛЬНЫЙ парсер timestamptz драйвера
- * (строки, luxon, dayjs): чтение экземпляра и журнала от этого не зависит.
- * Плюс форма данных ручного повтора: поправка контекста — объект.
+ * The application has the right to override the GLOBAL timestamptz parser of the driver
+ * (strings, luxon, dayjs): reading an instance and the journal does not depend on it.
+ * Plus the data shape of a manual retry: a context patch is an object.
  */
-describeDb('чтение саги при чужих парсерах драйвера и форма поправки контекста', () => {
+describeDb('reading a saga with foreign driver parsers and the context patch shape', () => {
   let database: TestDatabase;
   let clock: TestClock;
   const original = types.getTypeParser(types.builtins.TIMESTAMPTZ);
@@ -38,27 +38,33 @@ describeDb('чтение саги при чужих парсерах драйв�
   });
 
   it.each([
-    ['строка как есть', (text: string) => text],
-    ['объект-обёртка с toJSON (как luxon/dayjs)', (text: string) => ({ iso: text, toJSON: () => text })],
-  ])('глобальный парсер timestamptz: %s — экземпляр, журнал и срез читаются', async (_name, parser) => {
-    const definition = orderSaga(newScript());
-    const replica = createReplica({ pool: database.pool, clock, definitions: [definition] });
-    await replica.start(definition, 'parsers', { orderId: '1' });
-    types.setTypeParser(types.builtins.TIMESTAMPTZ, parser as never);
-    try {
-      const shown = await replica.admin.show('parsers');
-      const stats = await replica.admin.stats(new Date(START.getTime() - 1));
-      expect({
-        createdAt: shown?.instance.createdAt.toISOString(),
-        journalAt: shown?.journal.map((entry) => entry.at.toISOString()),
-        oldest: stats[0]?.oldestActiveAgeMs,
-      }).toEqual({ createdAt: START.toISOString(), journalAt: [START.toISOString()], oldest: 0 });
-    } finally {
-      types.setTypeParser(types.builtins.TIMESTAMPTZ, original);
-    }
-  });
+    ['a string as is', (text: string) => text],
+    [
+      'a wrapper object with toJSON (like luxon/dayjs)',
+      (text: string) => ({ iso: text, toJSON: () => text }),
+    ],
+  ])(
+    'the global timestamptz parser: %s: the instance, the journal and the snapshot are read',
+    async (_name, parser) => {
+      const definition = orderSaga(newScript());
+      const replica = createReplica({ pool: database.pool, clock, definitions: [definition] });
+      await replica.start(definition, 'parsers', { orderId: '1' });
+      types.setTypeParser(types.builtins.TIMESTAMPTZ, parser as never);
+      try {
+        const shown = await replica.admin.show('parsers');
+        const stats = await replica.admin.stats(new Date(START.getTime() - 1));
+        expect({
+          createdAt: shown?.instance.createdAt.toISOString(),
+          journalAt: shown?.journal.map((entry) => entry.at.toISOString()),
+          oldest: stats[0]?.oldestActiveAgeMs,
+        }).toEqual({ createdAt: START.toISOString(), journalAt: [START.toISOString()], oldest: 0 });
+      } finally {
+        types.setTypeParser(types.builtins.TIMESTAMPTZ, original);
+      }
+    },
+  );
 
-  it('retry с поправкой контекста — Date (toJSON отдаёт строку): отказ до записи, а не ключи «0»…«23» в контексте', async () => {
+  it('retry with a context patch that is a Date (toJSON returns a string): refused before the write, not keys "0"…"23" in the context', async () => {
     const script = newScript();
     script.execute.set('charge', 'reject');
     script.compensate.set('reserve', 'always');

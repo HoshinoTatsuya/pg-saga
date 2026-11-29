@@ -1,7 +1,7 @@
 /**
- * Промис работы против сигнала: сигнал сработал раньше — отказ с его причиной.
- * Брошенная работа продолжает идти, но её исход больше никого не ждёт (отказ
- * обработан здесь же и необработанным не становится).
+ * A work promise against a signal: if the signal fires first, it is a refusal with its reason.
+ * The abandoned work keeps running, but nobody waits for its outcome any more (the failure is
+ * handled right here and does not become unhandled).
  */
 export const raceSignal = <T>(work: Promise<T>, signal: AbortSignal): Promise<T> => {
   if (signal.aborted) {

@@ -36,8 +36,8 @@ import {
 import type { SagaCommandMeta } from '../types/saga-command-meta.type';
 import { sagaMessageId } from './saga-message-id';
 
-/** Удалённый шаг: команда через outbox, ответ через inbox, таймер ответа через deliverAt. */
-describeDb('SagaOrchestrator: удалённые шаги', () => {
+/** A remote step: a command through the outbox, a reply through the inbox, a reply timer through deliverAt. */
+describeDb('SagaOrchestrator: remote steps', () => {
   let database: TestDatabase;
   let clock: TestClock;
   let billing: BillingScript;
@@ -47,12 +47,12 @@ describeDb('SagaOrchestrator: удалённые шаги', () => {
   const lastCommand = (phase: 'execute' | 'compensate'): SagaCommandMeta => {
     const found = billing.received.filter((meta) => meta.phase === phase).at(-1);
     if (found === undefined) {
-      throw new Error(`участник не получал команд фазы ${phase}`);
+      throw new Error(`the participant got no commands of phase ${phase}`);
     }
     return found;
   };
 
-  /** Проходы релея без сдвига часов: шаг reserve → отправка команды → доставка участнику. */
+  /** Relay passes without moving the clock: the reserve step → sending the command → delivery to the participant. */
   const passes = async (count: number): Promise<void> => {
     for (let pass = 0; pass < count; pass += 1) {
       await replica.relay.runOnce();
@@ -80,7 +80,7 @@ describeDb('SagaOrchestrator: удалённые шаги', () => {
     });
   });
 
-  it('счастливый путь: команда участнику, ответ вливает данные в контекст, следующий шаг их видит', async () => {
+  it('the happy path: a command to the participant, the reply merges data into the context, the next step sees it', async () => {
     await replica.start(definition, 'p-1', { orderId: '1' });
     await pump(clock, [replica]);
 
@@ -106,18 +106,18 @@ describeDb('SagaOrchestrator: удалённые шаги', () => {
     expect(billing.received.map((meta) => [meta.step, meta.stepKey, meta.attempt, meta.incarnation])).toEqual(
       [['charge', `p-1#${created}:execute:1`, 1, created]],
     );
-    // Таймер ответа отработал после ответа и ничего не сдвинул.
+    // The reply timer fired after the reply and moved nothing.
     const { rows } = await database.pool.query<{ status: string }>(
       `SELECT status FROM ${TEST_TABLES.outbox} WHERE event_type = 'saga.timer'`,
     );
     expect(rows).toEqual([{ status: 'published' }]);
   });
 
-  it('outbox с FIFO по агрегату: таймер ответа не держит ни команду участнику, ни ответ, ни следующий шаг', async () => {
-    // Прежде таймер лежал в агрегате экземпляра с deliverAt = +timeoutMs:
-    // FIFO агрегата держал за ним ответ и следующую команду (а при меньшем
-    // uuid — и саму команду участнику) до срока таймера, и шаг ложно
-    // отваливался по таймауту.
+  it('an outbox with FIFO per aggregate: the reply timer holds up neither the command to the participant, nor the reply, nor the next step', async () => {
+    // Previously the timer lay in the instance aggregate with deliverAt = +timeoutMs:
+    // the aggregate FIFO held the reply and the next command behind it (and with a smaller
+    // uuid, the command to the participant itself) until the timer due time, and the step falsely
+    // failed by timeout.
     await replica.relay.stop({ deadlineMs: 1_000 });
     replica = createReplica({
       pool: database.pool,
@@ -146,7 +146,7 @@ describeDb('SagaOrchestrator: удалённые шаги', () => {
     expect(billing.received.map((meta) => meta.attempt)).toEqual([1]);
   });
 
-  it('FIFO по агрегату: поздний успех прежней попытки применяется сразу, а не после отложенного повтора', async () => {
+  it('FIFO per aggregate: a late success of an earlier attempt applies at once, not after the deferred retry', async () => {
     await replica.relay.stop({ deadlineMs: 1_000 });
     replica = createReplica({
       pool: database.pool,
@@ -159,18 +159,18 @@ describeDb('SagaOrchestrator: удалённые шаги', () => {
     await replica.start(definition, 'p-late-fifo', { orderId: '1' });
     await passes(6);
     const first = lastCommand('execute');
-    // Таймер попытки 1 созрел: повтор поставлен с паузой (deliverAt в будущем).
+    // The timer of attempt 1 matured: a retry is queued with a pause (deliverAt in the future).
     clock.now = new Date(clock.now.getTime() + 30_001);
     await passes(3);
     expect((await instanceOf(replica, 'p-late-fifo')).attempt).toBe(2);
 
-    // Ответ записан ПОЗЖЕ отложенного повтора (в ту же миллисекунду порядок
-    // решал бы uuid — тест проверял бы случай, а не FIFO).
+    // The reply is written LATER than the deferred retry (in the same millisecond the order
+    // would be decided by the uuid: the test would check chance, not FIFO).
     clock.now = new Date(clock.now.getTime() + 1);
     await replica.transaction(async (tx) => {
       await replica.outbox.enqueue(
         tx,
-        [sagaReplyMessage(sagaReplyOf(first, { ok: true, data: { chargeId: 'поздний' } }))],
+        [sagaReplyMessage(sagaReplyOf(first, { ok: true, data: { chargeId: 'late' } }))],
         clock.now,
       );
     });
@@ -181,12 +181,12 @@ describeDb('SagaOrchestrator: удалённые шаги', () => {
       status: instance.status,
       chargeId: instance.context.chargeId,
       commands: billing.received.filter((meta) => meta.phase === 'execute').length,
-    }).toEqual({ status: SAGA_STATUS.completed, chargeId: 'поздний', commands: 1 });
+    }).toEqual({ status: SAGA_STATUS.completed, chargeId: 'late', commands: 1 });
   });
 
-  it('prune до срока таймера ответа: таймер удалённого экземпляра — устаревший, а не повторы и DEAD', async () => {
+  it('prune before the reply timer due time: the timer of a deleted instance is stale, not retries and DEAD', async () => {
     await replica.start(definition, 'p-pruned', { orderId: '1' });
-    // До тишины БЕЗ сдвига часов: сага доезжает, таймер ответа ждёт своего срока.
+    // Until silence WITHOUT moving the clock: the saga finishes, the reply timer waits for its due time.
     for (let round = 0; round < 50; round += 1) {
       if ((await replica.relay.runOnce()).claimed === 0) {
         break;
@@ -201,22 +201,22 @@ describeDb('SagaOrchestrator: удалённые шаги', () => {
     expect(await replica.admin.prune(new Date(clock.now.getTime() + 1))).toBe(1);
     await pump(clock, [replica]);
 
-    // Прежде: SagaNotFoundError на каждой доставке, повторы и DEAD.
+    // Previously: SagaNotFoundError on every delivery, retries and DEAD.
     const { rows } = await database.pool.query<{ status: string }>(
       `SELECT status FROM ${TEST_TABLES.outbox} WHERE event_type = 'saga.timer'`,
     );
     expect(rows).toEqual([{ status: 'published' }]);
-    // Ответ удалённому экземпляру — тоже устаревший, а не отказ доставки.
+    // A reply to a deleted instance is stale too, not a delivery failure.
     const sent = billing.received[0];
     if (sent === undefined) {
-      throw new Error('участник не получил команду');
+      throw new Error('the participant did not get the command');
     }
     expect(
       await replica.orchestrator.handleReply(sagaReplyOf({ ...sent, commandId: randomUUID() }, { ok: true })),
     ).toBe(SAGA_HANDLED.stale);
   });
 
-  it('команда участнику не пишется в outbox (BigInt) — отказ шага без повторов и компенсации, а не DEAD и вечный running', async () => {
+  it('a command to a participant cannot be written to the outbox (BigInt): a step failure without retries and a compensation, not DEAD and running forever', async () => {
     const broken = defineSaga<{ orderId: string }>('payment-bigint', { version: 1 })
       .step('reserve', {
         execute: async (args) => {
@@ -251,7 +251,7 @@ describeDb('SagaOrchestrator: удалённые шаги', () => {
     });
   });
 
-  it('ответ участника с данными, которых не сохранить (NUL), — отказ с неизвестным исходом: компенсируется и сам шаг', async () => {
+  it('a participant reply with data that cannot be saved (NUL): a failure with an unknown outcome: the step itself is compensated too', async () => {
     billing.execute.push('silent');
     await replica.start(definition, 'p-nul', { orderId: '1' });
     await passes(3);
@@ -270,7 +270,7 @@ describeDb('SagaOrchestrator: удалённые шаги', () => {
     }).toEqual({ status: SAGA_STATUS.compensated, refunds: 1 });
   });
 
-  it('тот же id после prune: участник получает НОВЫЙ ключ шага и выполняет шаг заново, а не возвращает исход прежней саги', async () => {
+  it('the same id after prune: the participant gets a NEW step key and does the step again instead of returning the outcome of the previous saga', async () => {
     await replica.start(definition, 'p-reuse', { orderId: '1' });
     await pump(clock, [replica]);
     clock.now = new Date(clock.now.getTime() + 60 * 60_000);
@@ -285,11 +285,11 @@ describeDb('SagaOrchestrator: удалённые шаги', () => {
       distinctKeys: new Set(keys).size,
       billingEffects: (await effectsOf(database.pool, 'p-reuse')).filter((e) => e === 'billing:execute')
         .length,
-      // Эффектов участника два — по одному на воплощение (таблица эффектов теста общая).
+      // There are two participant effects, one per incarnation (the test effect table is shared).
     }).toEqual({ status: SAGA_STATUS.completed, distinctKeys: 2, billingEffects: 2 });
   });
 
-  it('экземпляр прежней версии пакета (steps — массив имён) доживает с прежним форматом ключа шага', async () => {
+  it('an instance of an earlier package version (steps is an array of names) lives out with the earlier step key format', async () => {
     await startAsV010(replica, definition, 'p-legacy', { orderId: '1' });
     await pump(clock, [replica]);
 
@@ -308,7 +308,7 @@ describeDb('SagaOrchestrator: удалённые шаги', () => {
     });
   });
 
-  it('поздний успех прежней попытки у ЗАВЕРШЁННОЙ саги — stale без записи late-reply', async () => {
+  it('a late success of an earlier attempt of a FINISHED saga: stale without a late-reply entry', async () => {
     billing.execute.push('silent');
     await replica.start(definition, 'p-done-late', { orderId: '1' });
     await passes(6);
@@ -320,15 +320,15 @@ describeDb('SagaOrchestrator: удалённые шаги', () => {
     expect((await journalOf(replica, 'p-done-late')).at(-1)).toBe('saga-completed');
   });
 
-  it('успех КОМПЕНСАЦИИ текущего поколения у идущей саги (подделка или ошибка участника) — stale без late-reply', async () => {
+  it('a COMPENSATION success of the current generation of a running saga (a forgery or a participant error): stale without late-reply', async () => {
     billing.execute.push('silent');
     await replica.start(definition, 'p-forged', { orderId: '1' });
     await passes(6);
     const charge = lastCommand('execute');
     const journal = await journalOf(replica, 'p-forged');
 
-    // id — как выдал бы оркестратор для этого адреса: иначе ответ отсеяла бы
-    // сверка воплощения, и проверка «компенсации не было» ничего бы не доказала.
+    // The id is as the orchestrator would issue it for this address: otherwise the incarnation check
+    // would filter out the reply, and the "there was no compensation" check would prove nothing.
     const forged = sagaReplyOf(
       {
         ...charge,
@@ -348,13 +348,13 @@ describeDb('SagaOrchestrator: удалённые шаги', () => {
     }).toEqual({ status: SAGA_STATUS.running, journal });
   });
 
-  it('ответ поколения ДО ручного повтора замёрзшего — stale и запись late-reply с его поколением', async () => {
+  it('a reply of a generation BEFORE a manual retry of a stalled one: stale and a late-reply entry with its generation', async () => {
     billing.execute.push('silent');
     await replica.start(definition, 'p-gen-late', { orderId: '1' });
     await passes(6);
     const first = lastCommand('execute');
     clock.now = new Date(clock.now.getTime() + 5 * 60_000);
-    await replica.admin.retry('p-gen-late', 'замёрзла', { stalledForMs: 4 * 60_000 });
+    await replica.admin.retry('p-gen-late', 'stalled', { stalledForMs: 4 * 60_000 });
 
     expect(await replica.orchestrator.handleReply(sagaReplyOf(first, { ok: true }))).toBe(SAGA_HANDLED.stale);
     const shown = await replica.admin.show('p-gen-late');
@@ -363,10 +363,10 @@ describeDb('SagaOrchestrator: удалённые шаги', () => {
     );
   });
 
-  it('stalledReport: ждущий таймера ответа — не замёрзший до срока таймера, после срока — замёрзший', async () => {
-    // Прежде срез смотрел только на updated_at, а отправка команды строку не
-    // трогала: сага, штатно ждущая ответа (timeoutMs 30 с), через 20 с при
-    // пороге 10 с числилась замёрзшей и могла быть «повторена» оператором.
+  it('stalledReport: one waiting for a reply timer is not stalled until the timer due time, after it is stalled', async () => {
+    // Previously the snapshot looked only at updated_at, and sending a command did not touch
+    // the row: a saga normally waiting for a reply (timeoutMs 30 s) after 20 s with
+    // a threshold of 10 s counted as stalled and could be "retried" by an operator.
     billing.execute.push('silent');
     await replica.start(definition, 'p-wait', { orderId: '1' });
     await passes(6);
@@ -382,7 +382,7 @@ describeDb('SagaOrchestrator: удалённые шаги', () => {
     expect((await replica.admin.stalledReport(10_000)).map((item) => item.id)).toEqual(['p-wait']);
   });
 
-  it('cancel идущей саги: новое поколение, возврат по ушедшей команде, компенсации; поздний ответ — stale', async () => {
+  it('cancel of a running saga: a new generation, a refund for the sent command, compensations; a late reply is stale', async () => {
     billing.execute.push('silent');
     await replica.start(definition, 'p-cancel', { orderId: '1' });
     await passes(6);
@@ -390,10 +390,10 @@ describeDb('SagaOrchestrator: удалённые шаги', () => {
     const generation = (await instanceOf(replica, 'p-cancel')).generation;
 
     const result = await replica.transaction((tx) =>
-      replica.orchestrator.cancel(tx, 'p-cancel', 'клиент отменил заказ'),
+      replica.orchestrator.cancel(tx, 'p-cancel', 'the customer cancelled the order'),
     );
-    // Новое поколение — граница для сообщений до отмены (команда, таймер,
-    // ответ), не зависящая от фазы: компенсации идут с ним, а не с прежним.
+    // The new generation is the boundary for messages from before the cancellation (a command, a timer,
+    // a reply), independent of the phase: compensations go with it, not with the previous one.
     expect((await instanceOf(replica, 'p-cancel')).generation).toBe(generation + 1);
     expect(result).toEqual({ cancelled: true, status: SAGA_STATUS.compensating });
     await pump(clock, [replica]);
@@ -412,7 +412,7 @@ describeDb('SagaOrchestrator: удалённые шаги', () => {
       ),
     }).toEqual({
       status: SAGA_STATUS.compensated,
-      failure: 'отменено: клиент отменил заказ',
+      failure: 'cancelled: the customer cancelled the order',
       refunds: 1,
       journal: [
         'saga-started',
@@ -422,11 +422,11 @@ describeDb('SagaOrchestrator: удалённые шаги', () => {
         'saga-compensated',
       ],
     });
-    const done = await replica.transaction((tx) => replica.orchestrator.cancel(tx, 'p-cancel', 'ещё раз'));
+    const done = await replica.transaction((tx) => replica.orchestrator.cancel(tx, 'p-cancel', 'once more'));
     expect(done).toEqual({ cancelled: false, status: SAGA_STATUS.compensated });
   });
 
-  it('дубль ответа: два одновременных применения одного ответа — один applied, один duplicate; шаг сдвинут один раз', async () => {
+  it('a duplicate reply: two simultaneous applications of one reply: one applied, one duplicate; the step moved once', async () => {
     billing.execute.push('silent');
     await replica.start(definition, 'p-d', { orderId: 'd' });
     await passes(3);
@@ -450,7 +450,7 @@ describeDb('SagaOrchestrator: удалённые шаги', () => {
     expect(rows[0]?.n).toBe(1);
   });
 
-  it('таймер: ответа нет — повтор шага; ответ на прежнюю попытку с отказом уже ничего не меняет', async () => {
+  it('timer: no reply: a step retry; a reply to an earlier attempt with a refusal no longer changes anything', async () => {
     billing.execute.push('silent');
     await replica.start(definition, 'p-t', { orderId: 't' });
     await passes(3);
@@ -465,41 +465,46 @@ describeDb('SagaOrchestrator: удалённые шаги', () => {
       'step-dispatched:charge',
       'step-completed:charge',
     ]);
-    const stale = await replica.orchestrator.handleReply(sagaReplyOf(first, { ok: false, error: 'поздно' }));
+    const stale = await replica.orchestrator.handleReply(
+      sagaReplyOf(first, { ok: false, error: 'too late' }),
+    );
     expect(stale).toBe(SAGA_HANDLED.stale);
     expect((await instanceOf(replica, 'p-t')).status).toBe(SAGA_STATUS.completed);
   });
 
   it.each([
-    ['успех прежней попытки принимается', true, SAGA_HANDLED.applied, 'ship'],
-    ['отказ прежней попытки — stale', false, SAGA_HANDLED.stale, 'charge'],
-  ] as const)('ответ на прежнюю попытку, пока ждут следующую: %s', async (_label, ok, handled, step) => {
-    billing.execute.push('silent', 'silent');
-    await replica.start(definition, 'p-l', { orderId: 'l' });
-    await passes(3);
-    const first = lastCommand('execute');
-    // Таймер первой попытки: часы к его сроку — повтор; к сроку паузы — команда и доставка второй.
-    clock.now = new Date(clock.now.getTime() + 30_000);
-    await passes(1);
-    clock.now = new Date(clock.now.getTime() + 1_000);
-    await passes(2);
-    expect(billing.received.map((meta) => meta.attempt)).toEqual([1, 2]);
+    ['a success of an earlier attempt is accepted', true, SAGA_HANDLED.applied, 'ship'],
+    ['a refusal of an earlier attempt is stale', false, SAGA_HANDLED.stale, 'charge'],
+  ] as const)(
+    'a reply to an earlier attempt while the next one is awaited: %s',
+    async (_label, ok, handled, step) => {
+      billing.execute.push('silent', 'silent');
+      await replica.start(definition, 'p-l', { orderId: 'l' });
+      await passes(3);
+      const first = lastCommand('execute');
+      // The timer of the first attempt: the clock to its due time gives a retry; to the pause due time, the command and the delivery of the second.
+      clock.now = new Date(clock.now.getTime() + 30_000);
+      await passes(1);
+      clock.now = new Date(clock.now.getTime() + 1_000);
+      await passes(2);
+      expect(billing.received.map((meta) => meta.attempt)).toEqual([1, 2]);
 
-    const result = await replica.orchestrator.handleReply(
-      ok
-        ? sagaReplyOf(first, { ok: true, data: { chargeId: 'ch-late' } })
-        : sagaReplyOf(first, { ok: false, error: 'старый' }),
-    );
+      const result = await replica.orchestrator.handleReply(
+        ok
+          ? sagaReplyOf(first, { ok: true, data: { chargeId: 'ch-late' } })
+          : sagaReplyOf(first, { ok: false, error: 'old' }),
+      );
 
-    const instance = await instanceOf(replica, 'p-l');
-    expect({ result, step: instance.steps[instance.stepIndex], attempt: instance.attempt }).toEqual({
-      result: handled,
-      step,
-      attempt: ok ? 1 : 2,
-    });
-  });
+      const instance = await instanceOf(replica, 'p-l');
+      expect({ result, step: instance.steps[instance.stepIndex], attempt: instance.attempt }).toEqual({
+        result: handled,
+        step,
+        attempt: ok ? 1 : 2,
+      });
+    },
+  );
 
-  it('таймауты исчерпали повторы: исход неизвестен — компенсируется и сам шаг, затем завершённые, по порядку', async () => {
+  it('timeouts exhausted the retries: the outcome is unknown: the step itself is compensated, then the finished ones, in order', async () => {
     billing.execute.push('silent', 'silent');
     await replica.start(definition, 'p-u', { orderId: 'u' });
     await pump(clock, [replica]);
@@ -507,7 +512,7 @@ describeDb('SagaOrchestrator: удалённые шаги', () => {
     const instance = await instanceOf(replica, 'p-u');
     expect({ status: instance.status, failure: instance.failure }).toEqual({
       status: SAGA_STATUS.compensated,
-      failure: 'нет ответа участника за 30000 мс',
+      failure: 'no participant reply within 30000 ms',
     });
     expect(await effectsOf(database.pool, 'p-u')).toEqual([
       'reserve:execute',
@@ -524,7 +529,7 @@ describeDb('SagaOrchestrator: удалённые шаги', () => {
     );
   });
 
-  it('окончательный отказ участника: шаг НЕ выполнен — компенсируются только завершённые до него', async () => {
+  it('a final participant refusal: the step is NOT done: only the ones finished before it are compensated', async () => {
     billing.execute.push('reject');
     await replica.start(definition, 'p-r', { orderId: 'r' });
     await pump(clock, [replica]);
@@ -534,7 +539,7 @@ describeDb('SagaOrchestrator: удалённые шаги', () => {
     expect(billing.received.map((meta) => meta.phase)).toEqual(['execute']);
   });
 
-  it('отказ с повтором: вторая попытка участника проходит', async () => {
+  it('a refusal with a retry: the second participant attempt goes through', async () => {
     billing.execute.push('fail');
     await replica.start(definition, 'p-f', { orderId: 'f' });
     await pump(clock, [replica]);
@@ -543,10 +548,10 @@ describeDb('SagaOrchestrator: удалённые шаги', () => {
     expect(billing.received.map((meta) => meta.attempt)).toEqual([1, 2]);
   });
 
-  it('таймер ПРЕЖНЕЙ попытки (её отказ уже пришёл ответом) — stale; таймер текущей — отказ по таймауту', async () => {
+  it('a timer of an EARLIER attempt (its refusal already came as a reply) is stale; a timer of the current one is a failure by timeout', async () => {
     billing.execute.push('fail', 'silent');
     await replica.start(definition, 'p-o', { orderId: 'o' });
-    // reserve → отправка попытки 1 → отказ участника → ответ: повтор через паузу.
+    // reserve → sending attempt 1 → a participant refusal → the reply: a retry after a pause.
     await passes(4);
     clock.now = new Date(clock.now.getTime() + 1_000);
     await passes(2);
@@ -568,18 +573,18 @@ describeDb('SagaOrchestrator: удалённые шаги', () => {
     expect((await instanceOf(replica, 'p-o')).status).toBe(SAGA_STATUS.compensating);
   });
 
-  it('поздний успех КОМПЕНСАЦИИ у застрявшего — late-reply в журнале; ручной повтор получает ответ на дубль и доводит', async () => {
-    // Прежде late-reply писался только для фазы execute: возврат, сделанный
-    // участником, у stuck-экземпляра терялся молча, а участник по образцу
-    // README на дубль stepKey не отвечал — ручной повтор снова застревал.
-    // Исход списания неизвестен (таймауты) — компенсируется и сам шаг: возврат.
+  it('a late COMPENSATION success of a stuck one: late-reply in the journal; a manual retry gets a reply to the duplicate and finishes', async () => {
+    // Previously late-reply was written only for the execute phase: a refund made by the
+    // participant of a stuck instance was lost silently, and a participant following the
+    // README example did not reply to a duplicate stepKey: the manual retry got stuck again.
+    // The charge outcome is unknown (timeouts): the step itself is compensated: a refund.
     billing.execute.push('silent', 'silent');
     billing.compensate.push('silent', 'silent');
     await replica.start(definition, 'p-refund', { orderId: 'r' });
     await pump(clock, [replica]);
     expect((await instanceOf(replica, 'p-refund')).status).toBe(SAGA_STATUS.stuck);
     const refund = lastCommand('compensate');
-    // Отмена несёт ключ выполнения: участник найдёт, что отменять, хотя исход списания неизвестен.
+    // The cancellation carries the execution key: the participant finds what to undo, although the charge outcome is unknown.
     expect(refund.executeStepKey).toBe(billing.received.find((meta) => meta.phase === 'execute')?.stepKey);
 
     expect(await replica.orchestrator.handleReply(sagaReplyOf(refund, { ok: true }))).toBe(
@@ -590,12 +595,12 @@ describeDb('SagaOrchestrator: удалённые шаги', () => {
       expect.objectContaining({ event: 'late-reply', phase: 'compensate', step: 'charge' }),
     );
 
-    await replica.admin.retry('p-refund', 'возврат подтверждён');
+    await replica.admin.retry('p-refund', 'refund confirmed');
     await pump(clock, [replica]);
     expect((await instanceOf(replica, 'p-refund')).status).toBe(SAGA_STATUS.compensated);
   });
 
-  it('успех, пришедший после начала компенсаций, — stale и запись late-reply в журнале', async () => {
+  it('a success that came after the compensations began is stale, with a late-reply entry in the journal', async () => {
     billing.execute.push('silent', 'silent');
     billing.compensate.push('silent', 'silent');
     await replica.start(definition, 'p-x', { orderId: 'x' });
@@ -605,13 +610,15 @@ describeDb('SagaOrchestrator: удалённые шаги', () => {
     expect((await instanceOf(replica, 'p-x')).status).toBe(SAGA_STATUS.stuck);
 
     expect(
-      await replica.orchestrator.handleReply(sagaReplyOf(first, { ok: true, data: { chargeId: 'поздно' } })),
+      await replica.orchestrator.handleReply(
+        sagaReplyOf(first, { ok: true, data: { chargeId: 'too late' } }),
+      ),
     ).toBe(SAGA_HANDLED.stale);
     expect((await journalOf(replica, 'p-x')).at(-1)).toBe('late-reply:charge');
     expect((await instanceOf(replica, 'p-x')).status).toBe(SAGA_STATUS.stuck);
   });
 
-  it('попытка 1 без ответа (исход неизвестен), попытка 2 — окончательный отказ: компенсируется и сам удалённый шаг', async () => {
+  it('attempt 1 without a reply (the outcome is unknown), attempt 2 a final refusal: the remote step itself is compensated too', async () => {
     billing.execute.push('silent', 'reject');
     await replica.start(definition, 'p-silent-reject', { orderId: '1' });
     await pump(clock, [replica]);
@@ -630,7 +637,7 @@ describeDb('SagaOrchestrator: удалённые шаги', () => {
       'saga-compensated',
     ]);
     expect(billing.received.filter((meta) => meta.phase === 'compensate')).toHaveLength(1);
-    // Двойник: окончательный отказ с первой попытки (исход известен) — шаг не компенсируется.
+    // The counterpart: a final refusal on the first attempt (the outcome is known): the step is not compensated.
     billing.execute.push('reject');
     await replica.start(definition, 'p-reject', { orderId: '2' });
     await pump(clock, [replica]);

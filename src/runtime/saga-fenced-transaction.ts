@@ -6,28 +6,28 @@ import { sagaBudgetedTransaction } from './saga-budgeted-transaction';
 import { sagaStatementCeilingSql } from './saga-statement-ceiling-sql';
 
 /**
- * Транзакция для кода локального шага, которая закрывается вместе с шагом:
- * после `close()` любое обращение к ней — отказ ДО обращения к соединению.
+ * A transaction for local step code that closes together with the step:
+ * after `close()` any access to it is refused BEFORE touching the connection.
  *
- * Шаг, брошенный по таймауту (глухой к сигналу), продолжает исполняться: JS
- * не прерывает начатый вызов. Его транзакцию оркестратор к этому моменту
- * откатил, и соединение уже в пуле. Раннер `sagaTransactionRunner`
- * (`transactionKeepingFailure` pg-runtime) отказывает такому запросу на самом
- * соединении, а свой `deps.transaction` (например, `db.transaction` drizzle) —
- * нет: запрос ушёл бы мимо транзакции (автокоммитом) или в транзакцию
- * следующего владельца соединения, и эффект шага, записанный отказом, лёг бы в
- * базу — повтор записал бы его второй раз.
+ * A step abandoned by a timeout (deaf to the signal) keeps executing: JS
+ * does not interrupt a started call. Its transaction has been rolled back by the orchestrator by then,
+ * and the connection is already in the pool. The `sagaTransactionRunner` runner
+ * (`transactionKeepingFailure` of pg-runtime) refuses such a query on the
+ * connection itself, but an own `deps.transaction` (for example, drizzle `db.transaction`)
+ * does not: the query would go past the transaction (as an autocommit) or into the transaction
+ * of the next owner of the connection, and the step effect, recorded as failed, would land in
+ * the database: a retry would write it a second time.
  *
- * Потолок запроса шага — ОСТАТОК бюджета шага (`budget`): перед каждым запросом
- * транзакции шага `statement_timeout` ставится в то, что осталось до потолка
- * шага (`sagaBudgetedTransaction`). Остатка нет — отказ таймаутом шага до
- * отправки.
+ * The ceiling of a step query is the REST of the step budget (`budget`): before every query
+ * of the step transaction `statement_timeout` is set to what is left until the step
+ * ceiling (`sagaBudgetedTransaction`). Nothing left: refused with a step timeout before
+ * sending.
  *
- * Ограда стоит на САМОМ объекте транзакции шага: объекты, полученные из него
- * до конца шага (вложенная транзакция, подготовленный запрос, построитель),
- * она не закрывает — их закрывает только защита соединения раннера. Методы
- * зовутся на самом объекте (или его тени с подменённой сессией), а не на
- * обёртке: приватные поля (`#x`) обёртку не видят.
+ * The fence is on the step transaction object ITSELF: objects obtained from it
+ * before the step ended (a nested transaction, a prepared query, a builder)
+ * it does not close: only the runner's connection protection closes them. Methods
+ * are called on the object itself (or its shadow with a replaced session), not on
+ * the wrapper: private fields (`#x`) do not see the wrapper.
  */
 export const sagaFencedTransaction = <T extends object>(
   tx: T,
@@ -37,10 +37,10 @@ export const sagaFencedTransaction = <T extends object>(
   let open = true;
   const closed = (property: PropertyKey): Error =>
     new Error(
-      `pg-saga: шаг ${step} обратился к транзакции (${String(property)}) после своего конца — таймаута, ` +
-        'отмены доставки или возврата: транзакция шага уже закрыта, соединение в пуле',
+      `pg-saga: step ${step} accessed the transaction (${String(property)}) after its end (a timeout, ` +
+        'a delivery cancellation or a return): the step transaction is already closed, the connection is in the pool',
     );
-  /** Остаток бюджета, мс, — или отказ: шаг закрыт либо бюджет исчерпан. */
+  /** The rest of the budget in ms, or a refusal: the step is closed or the budget is exhausted. */
   const remaining = (property: PropertyKey): number => {
     if (!open) {
       throw closed(property);
@@ -53,7 +53,7 @@ export const sagaFencedTransaction = <T extends object>(
   };
   const shadow = budget === null ? null : sagaBudgetedTransaction(tx, remaining);
   const target: T = shadow ?? tx;
-  // Не drizzle: потолок — перед каждым `execute` (контракт транзакции outbox).
+  // Not drizzle: the ceiling is set before every `execute` (the outbox transaction contract).
   const execute =
     budget !== null && shadow === null && typeof (tx as { execute?: unknown }).execute === 'function'
       ? async (...args: unknown[]): Promise<unknown> => {
@@ -75,8 +75,8 @@ export const sagaFencedTransaction = <T extends object>(
         return execute;
       }
       const value: unknown = Reflect.get(target, property, target);
-      // Свойство самого экземпляра (подмена, шпион теста) — как есть; методы
-      // прототипа — привязанными к объекту, а не к обёртке.
+      // A property of the instance itself (a replacement, a test spy) as is; prototype
+      // methods bound to the object, not to the wrapper.
       if (typeof value !== 'function' || Object.hasOwn(raw, property)) {
         return value;
       }

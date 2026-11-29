@@ -4,9 +4,9 @@ import type { SagaCommandMeta } from '../types/saga-command-meta.type';
 import type { SagaReply } from '../types/saga-reply.type';
 
 /**
- * Ответ участника на команду: `{ ok: true, data }` — шаг выполнен (data
- * вольётся в контекст), `{ ok: false, error, retryable }` — отказ
- * (`retryable: false` — окончательный, без повторов).
+ * A participant reply to a command: `{ ok: true, data }` means the step is done (data
+ * is merged into the context), `{ ok: false, error, retryable }` is a refusal
+ * (`retryable: false` is final, no retries).
  */
 export const sagaReplyOf = (
   meta: SagaCommandMeta,

@@ -5,7 +5,7 @@ import { SagaTransitions } from './saga-transitions';
 
 const noop = async (): Promise<void> => undefined;
 
-/** a (компенсация), b (нет), c (компенсация), d удалённый (компенсация), e (нет). */
+/** a (a compensation), b (none), c (a compensation), d remote (a compensation), e (none). */
 const definition = defineSaga<{ id: string }>('t', { version: 1 })
   .step('a', { execute: noop, compensate: noop, retry: { maxAttempts: 2, backoffMs: 100 } })
   .step('b', { execute: noop })
@@ -41,7 +41,7 @@ const instance = (patch: Partial<SagaInstance>): SagaInstance => ({
   ...patch,
 });
 
-/** Прогнать компенсации до конца: успех каждой — следующий шаг. Порядок шагов компенсации. */
+/** Run the compensations to the end: the success of each gives the next step. The order of compensation steps. */
 const compensationOrder = (start: SagaInstance): string[] => {
   const order: string[] = [];
   let current = start;
@@ -53,7 +53,7 @@ const compensationOrder = (start: SagaInstance): string[] => {
   return order;
 };
 
-const definite = { error: 'нет', retryable: false, uncertain: false, timedOut: false };
+const definite = { error: 'no', retryable: false, uncertain: false, timedOut: false };
 
 describe('SagaTransitions', () => {
   it.each([
@@ -63,7 +63,7 @@ describe('SagaTransitions', () => {
     [3, ['c', 'a']],
     [4, ['d', 'c', 'a']],
   ])(
-    'окончательный отказ шага %i: компенсации завершённых с компенсацией — в обратном порядке',
+    'a final refusal of step %i: compensations of the finished ones with a compensation, in reverse order',
     (index, order) => {
       const failed = SagaTransitions.failure(
         definition,
@@ -75,15 +75,15 @@ describe('SagaTransitions', () => {
       const after = { ...instance({ stepIndex: index }), ...failed.state };
 
       expect(after.status === SAGA_STATUS.compensated ? [] : compensationOrder(after)).toEqual(order);
-      expect(failed.state.failure).toBe('нет');
+      expect(failed.state.failure).toBe('no');
     },
   );
 
-  it('исход неизвестен (таймаут удалённого шага): компенсируется и сам шаг', () => {
+  it('the outcome is unknown (a remote step timeout): the step itself is compensated too', () => {
     const failed = SagaTransitions.failure(
       definition,
       instance({ stepIndex: 3, attempt: 3 }),
-      { error: 'таймаут', retryable: true, uncertain: true, timedOut: true },
+      { error: 'timeout', retryable: true, uncertain: true, timedOut: true },
       NOW,
       () => 0.5,
     );
@@ -92,7 +92,7 @@ describe('SagaTransitions', () => {
     expect(failed.journal.map((entry) => entry.event)).toEqual(['step-timed-out']);
   });
 
-  it('повтор: попытка +1, пауза по backoff, команда той же фазы и шага', () => {
+  it('retry: attempt +1, a pause by backoff, a command of the same phase and step', () => {
     const failed = SagaTransitions.failure(
       definition,
       instance({ stepIndex: 0, attempt: 1 }),
@@ -113,7 +113,7 @@ describe('SagaTransitions', () => {
     });
   });
 
-  it('отказ компенсации: повтор, по исчерпании — stuck на том же шаге и без команды', () => {
+  it('a compensation failure: a retry, when exhausted, stuck on the same step and without a command', () => {
     const compensating = instance({ status: SAGA_STATUS.compensating, stepIndex: 3, attempt: 1 });
     const retried = SagaTransitions.failure(
       definition,
@@ -145,7 +145,7 @@ describe('SagaTransitions', () => {
     expect(exhausted.signals.map((signal) => signal.kind)).toEqual(['stepFailed', 'stuck']);
   });
 
-  it('успех последнего шага — completed с длительностью; успех среднего — команда следующего, контекст влит', () => {
+  it('a success of the last step gives completed with a duration; a success of a middle one gives the next command, the context merged', () => {
     const last = SagaTransitions.success(definition, instance({ stepIndex: 4 }), { z: 1 }, NOW);
     const middle = SagaTransitions.success(definition, instance({ stepIndex: 1, attempt: 2 }), { y: 2 }, NOW);
 
@@ -163,7 +163,7 @@ describe('SagaTransitions', () => {
     });
   });
 
-  it('текст отказа нормализуется в самом переходе: NUL вычищен, длина — по потолку', () => {
+  it('the failure text is normalized in the transition itself: NUL cleaned out, the length by the ceiling', () => {
     const transition = SagaTransitions.failure(
       definition,
       instance({}),
@@ -178,7 +178,7 @@ describe('SagaTransitions', () => {
     });
   });
 
-  it('неизвестный исход шага без компенсации — запись uncompensated-uncertain; с компенсацией — нет', () => {
+  it('an unknown outcome of a step without a compensation: an uncompensated-uncertain entry; with a compensation, none', () => {
     const bare = defineSaga<{ id: string }>('u', { version: 1 })
       .step('a', { execute: noop, compensate: noop })
       .remoteStep('r', {
@@ -191,17 +191,17 @@ describe('SagaTransitions', () => {
       SagaTransitions.failure(
         def,
         instance({ name: def.name, steps: def.steps.map((step) => step.name), stepIndex: index }),
-        { error: 'нет ответа', retryable: true, uncertain: true, timedOut: true },
+        { error: 'no reply', retryable: true, uncertain: true, timedOut: true },
         NOW,
         () => 0.5,
       ).journal.map((entry) => entry.event);
 
     expect(at(bare, 1)).toEqual(['step-timed-out', 'uncompensated-uncertain']);
-    // Шаг d в общем определении — удалённый С компенсацией: отметки нет.
+    // Step d in the shared definition is remote WITH a compensation: no mark.
     expect(at(definition, 3)).not.toContain('uncompensated-uncertain');
   });
 
-  it('compensationFrom: ближайший шаг с компенсацией не выше from; нет — -1', () => {
+  it('compensationFrom: the nearest step with a compensation not above from; none gives -1', () => {
     expect([4, 3, 2, 1, 0, -1].map((from) => SagaTransitions.compensationFrom(definition, from))).toEqual([
       3, 3, 2, 0, 0, -1,
     ]);
@@ -209,23 +209,26 @@ describe('SagaTransitions', () => {
 
   describe('cancel', () => {
     it.each([
-      // [шаг отмены, компенсации по порядку]: локальный текущий шаг не выполнен —
-      // его компенсация не идёт; удалённый (d) — исход неизвестен, компенсируется.
+      // [the cancellation step, the compensations in order]: the current local step is not done:
+      // its compensation does not run; the remote one (d) has an unknown outcome and is compensated.
       [1, ['a']],
       [2, ['a']],
       [3, ['d', 'c', 'a']],
       [4, ['d', 'c', 'a']],
-    ])('на шаге %i: компенсации выполненных (и текущего удалённого) — в обратном порядке', (index, order) => {
-      const cancelled = SagaTransitions.cancel(definition, instance({ stepIndex: index }), 'клиент', NOW);
-      expect(compensationOrder({ ...instance({ stepIndex: index }), ...cancelled.state })).toEqual(order);
-      expect({ generation: cancelled.state.generation, signals: cancelled.signals }).toEqual({
-        generation: 1,
-        signals: [],
-      });
-    });
+    ])(
+      'at step %i: compensations of the done ones (and of the current remote one) in reverse order',
+      (index, order) => {
+        const cancelled = SagaTransitions.cancel(definition, instance({ stepIndex: index }), 'customer', NOW);
+        expect(compensationOrder({ ...instance({ stepIndex: index }), ...cancelled.state })).toEqual(order);
+        expect({ generation: cancelled.state.generation, signals: cancelled.signals }).toEqual({
+          generation: 1,
+          signals: [],
+        });
+      },
+    );
 
-    it('локальный шаг с компенсацией (c) не выполнен — первая компенсация ниже него (a), а не он сам', () => {
-      const cancelled = SagaTransitions.cancel(definition, instance({ stepIndex: 2 }), 'клиент', NOW);
+    it('a local step with a compensation (c) is not done: the first compensation is below it (a), not it itself', () => {
+      const cancelled = SagaTransitions.cancel(definition, instance({ stepIndex: 2 }), 'customer', NOW);
       expect(cancelled.command).toEqual({
         phase: 'compensate',
         stepIndex: 0,
@@ -233,12 +236,12 @@ describe('SagaTransitions', () => {
         generation: 1,
         delayMs: null,
       });
-      // Двойник: текущий УДАЛЁННЫЙ шаг (d) компенсируется сам — команда могла уйти.
-      const atD = SagaTransitions.cancel(definition, instance({ stepIndex: 3 }), 'клиент', NOW);
+      // The counterpart: the current REMOTE step (d) is compensated itself: the command may have been sent.
+      const atD = SagaTransitions.cancel(definition, instance({ stepIndex: 3 }), 'customer', NOW);
       expect(atD.command?.stepIndex).toBe(3);
     });
 
-    it('удалённый шаг БЕЗ компенсации: запись uncompensated-uncertain, как при таймауте; с компенсацией — нет', () => {
+    it('a remote step WITHOUT a compensation: an uncompensated-uncertain entry, as on a timeout; with a compensation, none', () => {
       const bare = defineSaga<{ id: string }>('u', { version: 1 })
         .step('a', { execute: noop, compensate: noop })
         .remoteStep('r', { command: () => ({ eventType: 'x', payload: {} }), timeoutMs: 1_000 })
@@ -252,20 +255,20 @@ describe('SagaTransitions', () => {
             stepIndex: index,
             attempt: 2,
           }),
-          'клиент',
+          'customer',
           NOW,
         ).journal.map((entry) => `${entry.event}:${entry.step ?? ''}:${entry.generation}`);
       expect(events(bare, 1)).toEqual(['saga-cancelled::1', 'uncompensated-uncertain:r:0']);
       expect(events(definition, 3)).toEqual(['saga-cancelled::1']);
-      // Двойник: локальный шаг без компенсации (b) не выполнен — неизвестности нет.
+      // The counterpart: a local step without a compensation (b) is not done: there is no uncertainty.
       expect(events(definition, 1)).toEqual(['saga-cancelled::1']);
     });
 
-    it('компенсировать нечего: compensated сразу, без сигнала, но с командой-уведомлением на свой адрес', () => {
+    it('nothing to compensate: compensated at once, without a signal, but with a notification command to its own address', () => {
       const cancelled = SagaTransitions.cancel(
         definition,
         instance({ stepIndex: 0, attempt: 2, generation: 3 }),
-        'клиент',
+        'customer',
         NOW,
       );
       expect({

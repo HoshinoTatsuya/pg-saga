@@ -1,18 +1,18 @@
 import { deepFreeze } from '../deep-freeze';
 
-/** Ширина колонок: проверяется до записи, а не отказом сервера посреди транзакции. */
+/** Column widths: checked before writing, not by a server refusal in the middle of a transaction. */
 export const SAGA_LIMIT = {
-  /** `saga_instances.id` и `saga_journal.saga_id` — varchar(128). */
+  /** `saga_instances.id` and `saga_journal.saga_id` are varchar(128). */
   idLength: 128,
-  /** Потолок строк одного среза (`list`, отчёты): больше — полный проход по таблице из CLI. */
+  /** The row ceiling of one snapshot (`list`, reports): more would be a full table scan from the CLI. */
   listLimit: 10_000,
-  /** Имя саги и имя шага — varchar(64). */
+  /** The saga name and the step name are varchar(64). */
   nameLength: 64,
-  /** Имя объекта Postgres — 63 байта, длиннее сервер обрезает молча. */
+  /** A Postgres object name is 63 bytes, the server silently truncates longer ones. */
   identifierBytes: 63,
-  /** Целое int4 — версия, попытки, поколение. */
+  /** An int4 integer: the version, attempts, the generation. */
   int4Max: 2_147_483_647,
-  /** Потолок длительностей API и CLI (порог простоя, окно среза, срок очистки), мс: десять лет. */
+  /** The ceiling of API and CLI durations (idle threshold, snapshot window, prune cutoff), ms: ten years. */
   durationMaxMs: 3_650 * 24 * 60 * 60 * 1_000,
 } as const;
 

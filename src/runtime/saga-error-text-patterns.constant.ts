@@ -1,15 +1,15 @@
 import { deepFreeze } from '../deep-freeze';
 
-/** Как текст отказа очищается от SQL с параметрами (см. `sagaErrorText`). */
+/** How a failure text is cleaned of SQL with parameters (see `sagaErrorText`). */
 export const SAGA_ERROR_TEXT = {
-  /** Глубина цепочки `cause`: дальше — повторяющиеся обёртки, а не причина. */
+  /** The depth of the `cause` chain: beyond it there are repeating wrappers, not the cause. */
   causeDepth: 5,
   /**
-   * Обёртка драйвера над отказом запроса (`Failed query: <SQL>\nparams: <значения>`):
-   * её текст несёт параметры бизнес-запроса — пишется причина из `cause`.
+   * A driver wrapper over a query failure (`Failed query: <SQL>\nparams: <values>`):
+   * its text carries the parameters of a business query, so the cause from `cause` is written.
    */
   queryWrapper: /^Failed query:/,
-  /** Хвост с параметрами — срезается у ЛЮБОГО сообщения (другой драйвер, смена формата). */
+  /** The tail with parameters is cut from ANY message (another driver, a format change). */
   paramsTail: /\n\s*params:[\s\S]*$/,
 } as const;
 

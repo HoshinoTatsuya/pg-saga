@@ -23,15 +23,15 @@ import {
   truncateSagaSchema,
 } from '../testing/saga-test-database';
 
-/** Обрезка сообщения посреди эмодзи — непарная половина суррогатной пары. */
-const CUT = 'отказ по вводу 😀'.slice(0, -1);
+/** Truncating a message in the middle of an emoji leaves a lone half of a surrogate pair. */
+const CUT = 'input refusal 😀'.slice(0, -1);
 
 /**
- * Отказ с причиной, которую `String()` не берёт, и текст с непарным суррогатом:
- * отказ ЗАПИСЫВАЕТСЯ тем же проходом, а не повторяется до DEAD (экземпляр вечно
- * running), и ответ участника доходит, а не роняет его транзакцию 22P02.
+ * A failure with a cause that `String()` does not take, and a text with a lone surrogate:
+ * the failure IS RECORDED by the same pass instead of being retried until DEAD (an instance forever
+ * running), and a participant reply gets through instead of breaking its transaction with 22P02.
  */
-describeDb('Текст отказа: непреобразуемые значения и непарный суррогат', () => {
+describeDb('Failure text: unconvertible values and a lone surrogate', () => {
   let database: TestDatabase;
   let clock: TestClock;
 
@@ -57,9 +57,9 @@ describeDb('Текст отказа: непреобразуемые значен
     ).rows;
 
   it.each([
-    ['объект без прототипа', () => Object.create(null) as unknown],
-    ['Error с непарным суррогатом', () => new Error(CUT)],
-  ])('локальный шаг бросил %s — отказ записан с первой доставки', async (_name, thrown) => {
+    ['an object without a prototype', () => Object.create(null) as unknown],
+    ['an Error with a lone surrogate', () => new Error(CUT)],
+  ])('a local step threw %s: the failure is recorded on the first delivery', async (_name, thrown) => {
     const definition = defineSaga<{ n: number }>('odd-throw', { version: 1 })
       .step('a', {
         execute: async () => {
@@ -81,7 +81,7 @@ describeDb('Текст отказа: непреобразуемые значен
     });
   });
 
-  it('участник отвечает отказом с непарным суррогатом в тексте — ответ записан, сага получает step-failed', async () => {
+  it('the participant replies with a refusal with a lone surrogate in the text: the reply is recorded, the saga gets step-failed', async () => {
     const definition = defineSaga<{ n: number }>('odd-reply', { version: 1 })
       .remoteStep('charge', {
         command: () => ({ eventType: 'billing.charge', payload: {} }),
@@ -124,10 +124,10 @@ describeDb('Текст отказа: непреобразуемые значен
       'saga-compensated',
     ]);
     const instance = await instanceOf(replica, 'r-1');
-    expect(instance.failure).toContain('отказ по вводу �');
+    expect(instance.failure).toContain('input refusal �');
   });
 
-  it('локальный шаг вернул строку с непарным суррогатом — отказ шага без повторов, а не 22P02 на записи перехода до DEAD', async () => {
+  it('a local step returned a string with a lone surrogate: a step failure without retries, not 22P02 on the transition write until DEAD', async () => {
     const definition = defineSaga<{ n: number }>('odd-output', { version: 1 })
       .step('a', { execute: async () => ({ note: CUT }), retry: { maxAttempts: 3 } })
       .build();

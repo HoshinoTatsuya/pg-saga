@@ -6,31 +6,31 @@ import type { SagaMetrics } from './saga-metrics.type';
 import type { SagaTableNames } from './saga-table-names.type';
 import type { SagaTransactionRunner } from './saga-transaction-runner.type';
 
-/** Зависимости оркестратора. */
+/** Orchestrator dependencies. */
 export interface SagaOrchestratorDeps {
-  /** База drizzle над пулом (`drizzle(pool)`): чтение и, без `transaction`, свои транзакции. */
+  /** A drizzle database over a pool (`drizzle(pool)`): reading and, without `transaction`, own transactions. */
   readonly db: OutboxExecutor;
   /**
-   * Хранилище outbox той же базы: команды, таймеры и ответы пишутся в него. Его
-   * `config.deliveryTimeoutMs` — потолок доставки релея, построенного над ним:
-   * с ним сверяются локальные шаги; правила слияния (`config.coalescing`) —
-   * не для типов событий саги.
+   * The outbox store of the same database: commands, timers and replies are written to it. Its
+   * `config.deliveryTimeoutMs` is the delivery ceiling of the relay built over it:
+   * local steps are checked against it; merge rules (`config.coalescing`)
+   * are not for saga event types.
    */
   readonly outbox: Pick<OutboxStore, 'enqueue' | 'config'>;
-  /** Inbox той же базы: каждое сообщение саги применяется один раз. */
+  /** The inbox of the same database: every saga message is applied once. */
   readonly inbox: Pick<OutboxInbox, 'once'>;
   readonly tables: SagaTableNames;
-  /** Своя транзакция; по умолчанию — `sagaTransactionRunner(db, { lockTimeoutMs })`. */
+  /** An own transaction; `sagaTransactionRunner(db, { lockTimeoutMs })` by default. */
   readonly transaction?: SagaTransactionRunner;
-  /** Потолок ожидания блокировок в своей транзакции, мс (без `transaction`). */
+  /** The lock wait ceiling in the own transaction in ms (without `transaction`). */
   readonly lockTimeoutMs?: number;
-  /** Получатель inbox; по умолчанию `saga`. */
+  /** The inbox consumer; `saga` by default. */
   readonly consumer?: string;
   readonly eventTypes?: Partial<SagaEventTypes>;
   readonly metrics?: SagaMetrics;
   readonly logger?: SagaLogger;
-  /** Часы процесса; по умолчанию `new Date()`. */
+  /** The process clock; `new Date()` by default. */
   readonly clock?: () => Date;
-  /** Источник случайной части паузы; по умолчанию `Math.random`. */
+  /** The source of the random part of the pause; `Math.random` by default. */
   readonly random?: () => number;
 }

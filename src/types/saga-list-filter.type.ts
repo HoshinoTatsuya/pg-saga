@@ -1,17 +1,17 @@
 import type { SagaStatus } from './saga-status.type';
 
-/** Фильтр списка экземпляров (`SagaAdmin.list`); порядок — по последнему движению, старейшие первыми. */
+/** A filter of the instance list (`SagaAdmin.list`); ordered by the last move, oldest first. */
 export interface SagaListFilter {
   readonly status?: SagaStatus;
-  /** Любой из статусов (вместе со `status` — пересечение). */
+  /** Any of the statuses (together with `status`, the intersection). */
   readonly statuses?: readonly SagaStatus[];
   /**
-   * Не двигались с этого момента: последнее движение — позже из `updated_at`
-   * и `wake_at` (срок, до которого экземпляр штатно ждёт паузы повтора или
-   * таймера ответа) — раньше `updatedBefore`.
+   * Have not moved since this moment: the last move (the later of `updated_at`
+   * and `wake_at`, the due time until which the instance normally waits for a retry pause or a
+   * reply timer) is earlier than `updatedBefore`.
    */
   readonly updatedBefore?: Date;
   readonly saga?: string;
-  /** Не больше; по умолчанию 100. */
+  /** No more than this; 100 by default. */
   readonly limit?: number;
 }

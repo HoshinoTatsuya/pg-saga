@@ -3,9 +3,9 @@ import { SagaConfigError } from '../errors/saga-config.error';
 import { sagaValueText } from '../runtime/saga-value-text';
 
 /**
- * Имя саги или шага: непустая строка до 64 знаков без управляющих символов и
- * без непарных суррогатов — имена уходят в jsonb (`steps`) и text: jsonb
- * непарный суррогат отвергает (22P02), text драйвер молча меняет на U+FFFD.
+ * A saga or step name: a non-empty string of up to 64 characters without control characters and
+ * without lone surrogates: names go into jsonb (`steps`) and text: jsonb
+ * rejects a lone surrogate (22P02), and the driver silently replaces it with U+FFFD in text.
  */
 export const sagaName = (field: string, value: unknown): string => {
   if (
@@ -17,7 +17,7 @@ export const sagaName = (field: string, value: unknown): string => {
   ) {
     throw new SagaConfigError(
       field,
-      `непустая строка до ${SAGA_LIMIT.nameLength} знаков без управляющих символов и непарных суррогатов, получено ${sagaValueText(value)}`,
+      `a non-empty string of up to ${SAGA_LIMIT.nameLength} characters without control characters and lone surrogates, got ${sagaValueText(value)}`,
     );
   }
   return value;

@@ -1,7 +1,7 @@
 /**
- * DDL таблиц саги версии 0.3.0 (без CHECK и без индекса по последнему
- * движению) для имён по умолчанию в схеме `schema` — фикстура доводки
- * существующих таблиц `sagaUpgradeSql`; в сборку не входит.
+ * The DDL of the saga tables of version 0.3.0 (without CHECK and without the last move
+ * index) for the default names in the schema `schema`: a fixture for the upgrade of
+ * existing tables by `sagaUpgradeSql`; not part of the build.
  */
 export const legacyV030TablesSql = (schema: string): string[] => {
   const q = (table: string): string => `"${schema}"."${table}"`;

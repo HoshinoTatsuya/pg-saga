@@ -22,7 +22,7 @@ import type { SagaMetrics } from '../types/saga-metrics.type';
 import type { SagaTransactionRunner } from '../types/saga-transaction-runner.type';
 import { TEST_TABLES } from './saga-test-database';
 
-/** Общие часы набора: релей и оркестратор видят одно и то же «сейчас». */
+/** The shared clock of the suite: the relay and the orchestrator see the same "now". */
 export interface TestClock {
   now: Date;
 }
@@ -30,8 +30,8 @@ export interface TestClock {
 export const START = new Date('2026-11-01T12:00:00.000Z');
 
 /**
- * Одна «реплика»: свой пул, outbox, inbox, оркестратор, релей и обработчики.
- * Часы — общие на набор и двигаются только `pump` (к сроку следующего события).
+ * One "replica": its own pool, outbox, inbox, orchestrator, relay and handlers.
+ * The clock is shared by the suite and moves only by `pump` (to the due time of the next event).
  */
 export interface SagaReplica {
   readonly clock: TestClock;
@@ -44,11 +44,11 @@ export interface SagaReplica {
   readonly handlers: OutboxHandlers;
   readonly relay: OutboxRelay;
   readonly transaction: SagaTransactionRunner;
-  /** Предупреждения релея: отказ доставки виден здесь, а не пропадает. */
+  /** Relay warnings: a delivery failure is visible here instead of disappearing. */
   readonly warnings: string[];
-  /** Предупреждения оркестратора (`deps.logger`). */
+  /** Orchestrator warnings (`deps.logger`). */
   readonly sagaWarnings: string[];
-  /** Запустить экземпляр в своей транзакции. */
+  /** Start an instance in its own transaction. */
   start(definition: SagaDefinition<object, object>, id: string, input: object): Promise<boolean>;
 }
 
@@ -59,15 +59,15 @@ export interface ReplicaOptions {
   readonly transaction?: (inner: SagaTransactionRunner) => SagaTransactionRunner;
   readonly metrics?: SagaMetrics;
   readonly random?: () => number;
-  /** Порядок доставки outbox (`OUTBOX_ORDERING`): сага обязана работать и с FIFO по агрегату. */
+  /** The outbox delivery order (`OUTBOX_ORDERING`): the saga must work with FIFO per aggregate too. */
   readonly ordering?: OutboxOrdering;
-  /** Справедливый захват outbox (`OUTBOX_FAIRNESS`): порядок агрегатов саги обязан держаться и с ним. */
+  /** Fair outbox claiming (`OUTBOX_FAIRNESS`): the order of saga aggregates must hold with it too. */
   readonly fairness?: OutboxFairness;
-  /** Таблица outbox (по умолчанию `TEST_TABLES.outbox`, время с зоной). */
+  /** The outbox table (`TEST_TABLES.outbox` by default, time with a zone). */
   readonly outboxTable?: string;
-  /** Попытки и срок жизни событий outbox (по умолчанию — outbox). */
+  /** Attempts and lifetime of outbox events (by default, the outbox ones). */
   readonly outboxLimits?: { readonly maxAttempts?: number; readonly deadAfterMs?: number };
-  /** Участники удалённых шагов: регистрируются в обработчиках этой реплики. */
+  /** The participants of remote steps: registered in the handlers of this replica. */
   readonly participants?: (replica: SagaReplica) => ReadonlyArray<readonly [string, OutboxDeliveryPort]>;
 }
 
@@ -148,9 +148,9 @@ export const createReplica = (options: ReplicaOptions): SagaReplica => {
 };
 
 /**
- * Прогнать релей(и) до тишины: проход; пусто — часы к сроку ближайшего
- * PENDING-события (пауза повтора, таймер шага); событий нет — готово.
- * Реплики идут ОДНОВРЕМЕННО — гонка за одни и те же события настоящая.
+ * Run the relay(s) until silence: a pass; if empty, the clock moves to the due time of the nearest
+ * PENDING event (a retry pause, a step timer); no events means done.
+ * Replicas run SIMULTANEOUSLY: the race for the same events is real.
  */
 export const pump = async (
   clock: TestClock,
@@ -159,7 +159,7 @@ export const pump = async (
 ): Promise<{ rounds: number }> => {
   const [first] = replicas;
   if (first === undefined) {
-    throw new Error('pump: нет реплик');
+    throw new Error('pump: no replicas');
   }
   for (let round = 1; round <= maxRounds; round += 1) {
     const reports = await Promise.all(replicas.map((replica) => replica.relay.runOnce()));
@@ -171,7 +171,7 @@ export const pump = async (
               min(claimed_at) FILTER (WHERE status = 'dispatching') AS claimed
          FROM ${TEST_TABLES.outbox}`,
     );
-    // Захват, брошенный умершим процессом, вернёт перехват — после окна перехвата.
+    // A claim abandoned by a dead process is returned by the takeover, after the takeover window.
     const claimed = rows[0]?.claimed ?? null;
     const reclaimAt =
       claimed === null ? null : new Date(claimed.getTime() + first.outbox.config.reclaimStuckAfterMs + 1);
@@ -184,19 +184,19 @@ export const pump = async (
       clock.now = next;
     }
   }
-  throw new Error(`pump: не затихло за ${maxRounds} проходов`);
+  throw new Error(`pump: did not settle within ${maxRounds} passes`);
 };
 
-/** Экземпляр по id (для проверок) — прямо из таблицы. */
+/** An instance by id (for checks), straight from the table. */
 export const instanceOf = async (replica: SagaReplica, id: string): Promise<SagaInstance> => {
   const shown = await replica.admin.show(id);
   if (shown === null) {
-    throw new Error(`экземпляра ${id} нет`);
+    throw new Error(`no instance ${id}`);
   }
   return shown.instance;
 };
 
-/** Эффект шага в транзакции шага. */
+/** A step effect in the step transaction. */
 export const recordEffect = async (
   tx: OutboxTransaction,
   sagaId: string,
@@ -209,7 +209,7 @@ export const recordEffect = async (
   );
 };
 
-/** Эффекты экземпляра по порядку записи: `шаг:фаза`. */
+/** The effects of an instance in write order: `step:phase`. */
 export const effectsOf = async (pool: Pool, sagaId: string): Promise<string[]> =>
   (
     await pool.query<{ step: string; phase: string }>(
@@ -218,7 +218,7 @@ export const effectsOf = async (pool: Pool, sagaId: string): Promise<string[]> =
     )
   ).rows.map((row) => `${row.step}:${row.phase}`);
 
-/** События журнала экземпляра по порядку: `событие[:шаг]`. */
+/** The journal events of an instance in order: `event[:step]`. */
 export const journalOf = async (replica: SagaReplica, sagaId: string): Promise<string[]> =>
   ((await replica.admin.show(sagaId))?.journal ?? []).map((entry) =>
     entry.step === null ? entry.event : `${entry.event}:${entry.step}`,

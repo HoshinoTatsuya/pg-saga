@@ -4,6 +4,15 @@ All notable changes to this package are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the package uses
 [Semantic Versioning](https://semver.org/) (before 1.0 a breaking change bumps the minor version).
 
+## 0.5.0 — 2026-11-29
+
+- **Breaking for anyone matching message text:** all error messages, journal and failure texts written by the
+  package (`last_error`, `failure`, journal `detail`, e.g. `cancelled: <reason>`, `context patched: <keys>`,
+  late-reply notes), log lines, `saga-stuck` CLI output and usage, code comments and test names are now in
+  English (they used to be in Russian). Match on error classes (`SagaConfigError`, `SagaPayloadError`,
+  `SagaStateError`, `SagaDefinitionUnavailableError`, …), statuses and journal events instead of text.
+  Behaviour and the API are unchanged.
+
 ## 0.4.1 — 2026-11-21
 
 First public release as `@hoshinotatsuya/pg-saga`, MIT; documentation in English and Russian; no functional

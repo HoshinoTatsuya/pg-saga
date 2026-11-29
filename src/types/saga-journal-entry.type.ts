@@ -1,7 +1,7 @@
 import type { SagaJournalEvent } from './saga-journal-event.type';
 import type { SagaPhase } from './saga-phase.type';
 
-/** Строка журнала шагов. */
+/** A step journal row. */
 export interface SagaJournalEntry {
   readonly id: string;
   readonly sagaId: string;

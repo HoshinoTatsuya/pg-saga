@@ -1,6 +1,6 @@
 import { deepFreeze } from '../deep-freeze';
 
-/** Фаза команды: выполнение шага или его компенсация. */
+/** The command phase: executing a step or compensating it. */
 export const SAGA_PHASE = {
   execute: 'execute',
   compensate: 'compensate',

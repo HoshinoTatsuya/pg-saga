@@ -1,10 +1,10 @@
 import { createHash } from 'node:crypto';
 
-/** uuid v5 (RFC 9562, SHA-1): пространство имён (uuid) + имя → uuid. */
+/** uuid v5 (RFC 9562, SHA-1): a namespace (uuid) + a name → a uuid. */
 export const uuidV5 = (namespace: string, name: string): string => {
   const space = Buffer.from(namespace.replaceAll('-', ''), 'hex');
   if (space.length !== 16) {
-    throw new Error(`uuidV5: пространство имён — не uuid: ${namespace}`);
+    throw new Error(`uuidV5: the namespace is not a uuid: ${namespace}`);
   }
   const bytes = createHash('sha1').update(space).update(name, 'utf8').digest().subarray(0, 16);
   bytes[6] = ((bytes[6] ?? 0) & 0x0f) | 0x50;

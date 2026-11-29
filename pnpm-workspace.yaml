@@ -5,9 +5,9 @@
 packages:
   - '.'
 allowBuilds:
-  # Нативный наблюдатель файлов jest-haste-map (jest 30.5+, режим --watch). Готовые бинарники — в
-  # необязательных пакетах @parcel/watcher-<платформа>; install-скрипт собирает из исходников только
-  # при npm_config_build_from_source=true, то есть без него ничего не теряется.
+  # The native file watcher of jest-haste-map (jest 30.5+, --watch mode). Prebuilt binaries are in
+  # the optional @parcel/watcher-<platform> packages; the install script builds from source only
+  # with npm_config_build_from_source=true, so nothing is lost without it.
   '@parcel/watcher': false
 engineStrict: true
 minimumReleaseAgeExclude:

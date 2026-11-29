@@ -2,14 +2,14 @@ import type { SagaPhase } from './saga-phase.type';
 import type { SagaStatus } from './saga-status.type';
 
 /**
- * Хук метрик: переходы экземпляров, вызывается ПОСЛЕ фиксации транзакции
- * (откатившийся переход не считается). Отказ хука проглатывается с
- * предупреждением: наблюдение не вправе ломать сагу. Срезы «сколько сейчас»
- * (активные, застрявшие, возраст старейшего, запущено за окно) — `SagaAdmin.stats`.
+ * The metrics hook: instance transitions, called AFTER the transaction commits
+ * (a transition that rolled back does not count). A hook failure is swallowed with
+ * a warning: observation has no right to break the saga. "How many right now" snapshots
+ * (active, stuck, the age of the oldest, started in a window) are `SagaAdmin.stats`.
  */
 export interface SagaMetrics {
   completed?(event: { readonly saga: string; readonly sagaId: string; readonly durationMs: number }): void;
-  /** Экземпляр компенсирован — один раз, в том числе после отмены, которой нечего было компенсировать. */
+  /** The instance was compensated, once, including after a cancellation that had nothing to compensate. */
   compensated?(event: {
     readonly saga: string;
     readonly sagaId: string;
@@ -26,9 +26,9 @@ export interface SagaMetrics {
     readonly error: string;
   }): void;
   /**
-   * Шаг или его компенсация выполнены. `sinceLastMoveMs` — от предыдущего сдвига
-   * экземпляра до завершения: для локального шага — ожидание доставки и сам
-   * шаг, для удалённого — от отправки команды до ответа.
+   * A step or its compensation is done. `sinceLastMoveMs` runs from the previous move of
+   * the instance to completion: for a local step it is the delivery wait and the step
+   * itself, for a remote one, from sending the command to the reply.
    */
   stepCompleted?(event: {
     readonly saga: string;
@@ -39,14 +39,14 @@ export interface SagaMetrics {
     readonly sinceLastMoveMs: number;
   }): void;
   /**
-   * Сообщение экземпляра, чьей версии определения в процессе нет (или она
-   * разошлась с записанной). Отказ доставки из-за определения: ОДИН вызов на каждую отказанную доставку
-   * (повторы релея — тоже), то есть это счётчик отказов, а не событие «случилось».
+   * A message of an instance whose definition version is not in the process (or it
+   * diverged from the recorded one). A delivery failure because of the definition: ONE call per failed delivery
+   * (relay retries too), that is, this is a failure counter, not a "happened" event.
    */
   /**
-   * Экземпляр встал (`blocked`): доставка сообщения, которого он ждал, ушла в
-   * DEAD outbox (`SagaStallWatch`, после фиксации). Один раз на экземпляр и
-   * адрес: следующий вызов — только после ручного повтора и нового DEAD.
+   * The instance stopped (`blocked`): the delivery of the message it waited for went
+   * DEAD in the outbox (`SagaStallWatch`, after commit). Once per instance and
+   * address: the next call only after a manual retry and a new DEAD.
    */
   blocked?(event: {
     readonly saga: string;
@@ -54,16 +54,16 @@ export interface SagaMetrics {
     readonly step: string;
     readonly phase: SagaPhase;
     readonly attempt: number;
-    /** id сообщения outbox в DEAD и его тип. */
+    /** The id of the outbox message in DEAD and its type. */
     readonly messageId: string;
     readonly eventType: string;
     readonly error: string | null;
   }): void;
   /**
-   * Активный экземпляр не двигается дольше порога `SagaStallWatch`
-   * (`stalledAfterMs`), а DEAD его сообщения нет: бэклог релея, долгий шаг,
-   * сообщение потеряно. Один вызов на эпизод (экземпляр, адрес, момент
-   * последнего движения) в процессе; повтора экземпляра сторож не делает.
+   * An active instance has not moved for longer than the `SagaStallWatch` threshold
+   * (`stalledAfterMs`), and there is no DEAD of its message: a relay backlog, a long step,
+   * a lost message. One call per episode (instance, address, the moment of the
+   * last move) in the process; the watch does not retry the instance.
    */
   stalled?(event: {
     readonly saga: string;

@@ -5,20 +5,20 @@ import type { SagaIndexNames } from '../types/saga-index-names.type';
 import type { SagaTablesOptions } from '../types/saga-tables-options.type';
 
 /**
- * Имена таблиц и имена ограничений и индексов: заданные (`indexNames`) или
- * производные от имени таблицы. Производное имя длиннее 63 байт — отказ с
- * подсказкой: Postgres обрезал бы его молча, и сверка схемы искала бы индекс,
- * которого под этим именем нет. Заданное — то же правило имени, что у таблиц;
- * неизвестный ключ `indexNames` — отказ (опечатка молча вернула бы
- * производное имя). Совпадение имён в одном пространстве — отказ здесь, а не
- * на середине миграции: таблицы, индексы и первичные ключи делят пространство
- * имён схемы, ограничения журнала — пространство таблицы.
+ * Table names and the names of constraints and indexes: given (`indexNames`) or
+ * derived from the table name. A derived name longer than 63 bytes is refused with
+ * a hint: Postgres would silently truncate it, and the schema check would look for an index
+ * that does not exist under that name. A given name follows the same naming rule as the tables;
+ * an unknown `indexNames` key is refused (a typo would silently bring back the
+ * derived name). Coinciding names in one namespace are refused here, not
+ * in the middle of a migration: tables, indexes and primary keys share the schema
+ * namespace, the journal constraints share the table namespace.
  */
 export const sagaTableNamesOf = (options: SagaTablesOptions) => {
   const instances = identifier('instances', options?.instances);
   const journal = identifier('journal', options?.journal);
   if (instances === journal) {
-    throw new SagaConfigError('journal', 'совпадает с именем таблицы экземпляров');
+    throw new SagaConfigError('journal', 'matches the instances table name');
   }
   const schema = options?.schema === undefined ? undefined : identifier('schema', options.schema);
   const derived: SagaIndexNames = {
@@ -34,13 +34,13 @@ export const sagaTableNamesOf = (options: SagaTablesOptions) => {
   };
   const given = options?.indexNames ?? {};
   if (typeof given !== 'object' || given === null) {
-    throw new SagaConfigError('indexNames', 'объект имён индексов и ограничений');
+    throw new SagaConfigError('indexNames', 'an object of index and constraint names');
   }
   for (const key of Object.keys(given)) {
     if (!Object.hasOwn(derived, key)) {
       throw new SagaConfigError(
         `indexNames.${key}`,
-        `неизвестное имя; есть ${Object.keys(derived).join(', ')}`,
+        `an unknown name; available: ${Object.keys(derived).join(', ')}`,
       );
     }
   }
@@ -52,7 +52,7 @@ export const sagaTableNamesOf = (options: SagaTablesOptions) => {
     } else if (Buffer.byteLength(derived[key]) > SAGA_LIMIT.identifierBytes) {
       throw new SagaConfigError(
         key,
-        `производное имя длиннее ${SAGA_LIMIT.identifierBytes} байт: ${derived[key]} — задайте indexNames.${key}`,
+        `the derived name is longer than ${SAGA_LIMIT.identifierBytes} bytes: ${derived[key]}; set indexNames.${key}`,
       );
     }
   }
@@ -61,7 +61,7 @@ export const sagaTableNamesOf = (options: SagaTablesOptions) => {
     for (const [field, name] of Object.entries(fields)) {
       const first = seen.get(name);
       if (first !== undefined) {
-        throw new SagaConfigError(field, `имя ${name} уже занято (${first})`);
+        throw new SagaConfigError(field, `name ${name} is already taken (${first})`);
       }
       seen.set(name, field);
     }

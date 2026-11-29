@@ -28,12 +28,12 @@ import {
 import type { SagaCommandMeta } from '../types/saga-command-meta.type';
 
 /**
- * Двойники детектора `late-reply` на НАСТОЯЩИХ историях: поздний дубль шага
- * (компенсации), уже выполненного другой попыткой или поколением, — не
- * событие ни у откатывающейся, ни у откатанной, ни у завершённой саги. Рядом —
- * то, что событием остаётся (успех, который сага не учла).
+ * Counterparts of the `late-reply` detector on REAL histories: a late duplicate of a step
+ * (of compensations) already done by another attempt or generation is not
+ * an event for a rolling-back, a rolled-back or a finished saga. Next to them is
+ * what stays an event (a success the saga did not account for).
  */
-describeDb('late-reply: дубли выполненного — не событие', () => {
+describeDb('late-reply: duplicates of what is done are not an event', () => {
   let database: TestDatabase;
   let clock: TestClock;
   let billing: BillingScript;
@@ -64,7 +64,9 @@ describeDb('late-reply: дубли выполненного — не событ�
       (meta) => meta.phase === phase && meta.attempt === attempt && meta.generation === generation,
     );
     if (found === undefined) {
-      throw new Error(`участник не получал ${phase} попытки ${attempt} поколения ${generation}`);
+      throw new Error(
+        `the participant did not get ${phase} of attempt ${attempt} of generation ${generation}`,
+      );
     }
     return found;
   };
@@ -72,8 +74,8 @@ describeDb('late-reply: дубли выполненного — не событ�
   const lateReplies = async (replica: SagaReplica, id: string): Promise<string[]> =>
     (await journalOf(replica, id)).filter((event) => event.startsWith('late-reply'));
 
-  it('откатывающаяся и откатанная сага: дубль пройденного шага и дубль выполненной компенсации — без записи', async () => {
-    // reserve → charge (участник) → ship (окончательный отказ): откат после пройденного charge.
+  it('a rolling-back and a rolled-back saga: a duplicate of a passed step and a duplicate of a done compensation: no entry', async () => {
+    // reserve → charge (a participant) → ship (a final refusal): a rollback after the passed charge.
     const definition = defineSaga<{ orderId: string }>('late-twins', { version: 1 })
       .step('reserve', { execute: async () => ({ reservationId: 'r' }), compensate: async () => undefined })
       .remoteStep<{ chargeId: string }>('charge', {
@@ -85,11 +87,11 @@ describeDb('late-reply: дубли выполненного — не событ�
       })
       .step('ship', {
         execute: async () => {
-          throw new SagaStepRejectedError('доставки нет');
+          throw new SagaStepRejectedError('no delivery');
         },
       })
       .build();
-    // Списание: попытка 1 молчит (таймаут), попытка 2 отвечает. Возврат — так же.
+    // The charge: attempt 1 is silent (a timeout), attempt 2 replies. The refund, the same.
     billing.execute.push('silent', 'ok');
     billing.compensate.push('silent', 'ok');
     const replica = createReplica({
@@ -106,7 +108,7 @@ describeDb('late-reply: дубли выполненного — не событ�
     await passes(replica, 10);
     expect((await instanceOf(replica, 'twins')).status).toBe(SAGA_STATUS.compensating);
 
-    // compensating | то же поколение | execute | шаг пройден попыткой 2.
+    // compensating | the same generation | execute | the step is passed by attempt 2.
     expect(
       await replica.orchestrator.handleReply(
         sagaReplyOf(command('execute', 1), { ok: true, data: { chargeId: 'x' } }),
@@ -116,14 +118,14 @@ describeDb('late-reply: дубли выполненного — не событ�
 
     await pump(clock, [replica]);
     expect((await instanceOf(replica, 'twins')).status).toBe(SAGA_STATUS.compensated);
-    // compensated | то же поколение | compensate | возврат выполнен попыткой 2.
+    // compensated | the same generation | compensate | the refund is done by attempt 2.
     expect(await replica.orchestrator.handleReply(sagaReplyOf(command('compensate', 1), { ok: true }))).toBe(
       SAGA_HANDLED.stale,
     );
     expect(await lateReplies(replica, 'twins')).toEqual([]);
   });
 
-  it('завершённая сага: успех поколения ДО ручного повтора, шаг выполнен поколением после, — без записи', async () => {
+  it('a finished saga: a success of a generation BEFORE a manual retry, the step is done by the generation after it: no entry', async () => {
     const definition = paymentSaga();
     billing.execute.push('silent', 'ok');
     const replica = createReplica({
@@ -134,9 +136,9 @@ describeDb('late-reply: дубли выполненного — не событ�
     });
     await replica.start(definition, 'older', { orderId: '1' });
     await passes(replica, 6);
-    // Замёрз: таймер не доставлен, срок давно прошёл — ручной повтор.
+    // Stalled: the timer was not delivered, the due time passed long ago: a manual retry.
     clock.now = new Date(clock.now.getTime() + 10 * 60_000);
-    await replica.admin.retry('older', 'DEAD разобран', { stalledForMs: 60_000 });
+    await replica.admin.retry('older', 'DEAD resolved', { stalledForMs: 60_000 });
     await passes(replica, 10);
     expect((await instanceOf(replica, 'older')).status).toBe(SAGA_STATUS.completed);
 
@@ -146,7 +148,7 @@ describeDb('late-reply: дубли выполненного — не событ�
     expect(await lateReplies(replica, 'older')).toEqual([]);
   });
 
-  it('событие остаётся событием: успех, которого сага не учла (откат после таймаута), — запись late-reply', async () => {
+  it('an event stays an event: a success the saga did not account for (a rollback after a timeout): a late-reply entry', async () => {
     const definition = paymentSaga();
     billing.execute.push('silent', 'silent');
     const replica = createReplica({
@@ -165,10 +167,10 @@ describeDb('late-reply: дубли выполненного — не событ�
     expect(await lateReplies(replica, 'real')).toEqual(['late-reply:charge']);
   });
 
-  it('поздний успех КОМПЕНСАЦИИ шага, который был ВЫПОЛНЕН (step-completed есть), у застрявшего — запись late-reply', async () => {
-    // Факт «компенсация выполнена» — step-compensated, а не step-completed: у
-    // шага, выполненного успешно, step-completed есть всегда, и по нему поздний
-    // возврат у stuck считался бы уже учтённым — ручной возврат стал бы вторым.
+  it('a late COMPENSATION success of a step that was DONE (step-completed exists), for a stuck one: a late-reply entry', async () => {
+    // The fact "the compensation is done" is step-compensated, not step-completed: a
+    // step done successfully always has step-completed, and by it a late
+    // refund of a stuck one would count as already accounted for: a manual refund would become the second one.
     const base = paymentSaga();
     const definition = {
       ...base,
@@ -177,7 +179,7 @@ describeDb('late-reply: дубли выполненного — не событ�
           ? {
               ...step,
               execute: async () => {
-                throw new SagaStepRejectedError('отгрузка невозможна');
+                throw new SagaStepRejectedError('shipping is impossible');
               },
             }
           : step,

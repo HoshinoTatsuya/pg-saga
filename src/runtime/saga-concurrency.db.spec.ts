@@ -31,11 +31,11 @@ import {
 import { type FailureScript, newScript, orderSaga } from '../testing/test-sagas';
 
 /**
- * Несколько исполнителей одной базы: каждое сообщение применяется один раз,
- * один экземпляр в каждый момент двигает один исполнитель. Сравнение —
- * множествами: порядок, в котором реплики забрали события, не определён.
+ * Several executors of one database: every message is applied once,
+ * one instance is moved by one executor at any moment. Comparisons are made
+ * by sets: the order in which the replicas took the events is not defined.
  */
-describeDb('SagaOrchestrator: несколько реплик', () => {
+describeDb('SagaOrchestrator: several replicas', () => {
   let database: TestDatabase;
   let clock: TestClock;
   let script: FailureScript;
@@ -65,7 +65,7 @@ describeDb('SagaOrchestrator: несколько реплик', () => {
     }
   });
 
-  /** Две реплики со своими пулами и общим определением. */
+  /** Two replicas with their own pools and a shared definition. */
   const twoReplicas = (scripted: FailureScript) => {
     const definition = orderSaga(scripted);
     const pair = [database.newPool(6), database.newPool(6)].map((pool) =>
@@ -74,7 +74,7 @@ describeDb('SagaOrchestrator: несколько реплик', () => {
     return { definition, pair };
   };
 
-  it('две реплики гоняют 16 саг одновременно: каждый шаг выполнен ровно один раз, все завершены', async () => {
+  it('two replicas run 16 sagas at once: every step is done exactly once, all are finished', async () => {
     script.execute.set('charge', 1);
     const { definition, pair } = twoReplicas(script);
     const ids = Array.from({ length: 16 }, (_, index) => `m-${String(index).padStart(2, '0')}`);
@@ -100,14 +100,14 @@ describeDb('SagaOrchestrator: несколько реплик', () => {
       `SELECT count(*)::int AS n FROM ${TEST_TABLES.journal} WHERE event = 'step-completed'`,
     );
     expect(completions[0]?.n).toBe(16 * 4);
-    // Выборка не выродилась: работали обе реплики.
+    // The sample did not degenerate: both replicas worked.
     const { rows: claimers } = await database.pool.query<{ n: number }>(
       `SELECT count(DISTINCT claimed_by)::int AS n FROM ${TEST_TABLES.outbox}`,
     );
     expect(claimers[0]?.n).toBeGreaterThan(1);
   });
 
-  it('одна команда доставлена двум репликам одновременно: шаг выполнен один раз, второй — duplicate', async () => {
+  it('one command delivered to two replicas at once: the step is done once, the second is a duplicate', async () => {
     const { definition, pair } = twoReplicas(script);
     const [first, second] = pair;
     let release: () => void = () => undefined;
@@ -129,7 +129,7 @@ describeDb('SagaOrchestrator: несколько реплик', () => {
       first.orchestrator.handle('saga.command', payload),
       second.orchestrator.handle('saga.command', payload),
     ];
-    // Гонка выстроена: один исполнитель внутри шага, второй ждёт его блокировку.
+    // The race is set up: one executor is inside the step, the second waits for its lock.
     await waitForLockWaiters(database.pool, '', 1);
     release();
     const results = await Promise.all(racing);
@@ -144,19 +144,19 @@ describeDb('SagaOrchestrator: несколько реплик', () => {
     ).toHaveLength(1);
   });
 
-  describe('разные сообщения одного экземпляра одновременно', () => {
+  describe('different messages of one instance at once', () => {
     let billing: BillingScript;
     const payment = paymentSaga();
 
     /**
-     * Ответ «успех» и таймер ОДНОЙ попытки приходят на две реплики сразу.
-     * Ответ идёт первым и держит строку экземпляра; таймер обязан дождаться
-     * его фиксации и увидеть сдвинутое состояние (stale). Без блокировки
-     * строки таймер прочитал бы старое состояние и записал повтор поверх
-     * успеха — потерянное обновление. Внешняя блокировка журнала держит обе
-     * транзакции до того, как первая зафиксируется.
+     * A "success" reply and a timer of ONE attempt arrive at two replicas at once.
+     * The reply goes first and holds the instance row; the timer must wait for
+     * its commit and see the moved state (stale). Without the row
+     * lock the timer would read the old state and write a retry over the
+     * success: a lost update. An external journal lock holds both
+     * transactions until the first one commits.
      */
-    it('успех и таймер одной попытки: применяется только первый, второй — stale', async () => {
+    it('a success and a timer of one attempt: only the first applies, the second is stale', async () => {
       billing = newBillingScript();
       billing.execute.push('silent');
       const pools = [database.newPool(6), database.newPool(6)];
@@ -169,7 +169,7 @@ describeDb('SagaOrchestrator: несколько реплик', () => {
       }
       const meta = billing.received[0];
       if (meta === undefined) {
-        throw new Error('участник не получил команду');
+        throw new Error('the participant did not get the command');
       }
       const { rows } = await database.pool.query<{ payload: unknown }>(
         `SELECT payload FROM ${TEST_TABLES.outbox} WHERE event_type = 'saga.timer'`,

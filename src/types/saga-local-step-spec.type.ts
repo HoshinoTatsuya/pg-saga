@@ -4,23 +4,23 @@ import type { SagaStepArgs } from './saga-step-args.type';
 import type { SagaStepOutput } from './saga-step-output.type';
 
 /**
- * Локальный шаг: выполняется исполнителем саги в транзакции, где пишутся
- * состояние экземпляра, журнал и следующая команда. Бросил — транзакция
- * откатилась целиком (эффекты шага тоже), отказ записывается отдельно:
- * повтор с паузой или компенсации. `SagaStepRejectedError` — без повторов.
+ * A local step: executed by the saga executor in the transaction where the
+ * instance state, the journal and the next command are written. If it threw, the transaction
+ * rolled back entirely (the step effects too), and the failure is recorded separately:
+ * a retry with a pause or compensations. `SagaStepRejectedError` means no retries.
  */
-// biome-ignore lint/suspicious/noConfusingVoidType: шаг без выхода — `async () => {}`, то есть Promise<void>
+// biome-ignore lint/suspicious/noConfusingVoidType: a step without output is `async () => {}`, that is, Promise<void>
 export interface SagaLocalStepSpec<Ctx, Out extends object | void> {
   execute(args: SagaStepArgs<Ctx>): Promise<Out>;
   /**
-   * Отмена завершённого шага; нет — шаг при компенсациях пропускается.
-   * Контекст — после шага (поля выхода перекрывают прежние, как в рантайме);
-   * поля, которые позже перезаписали следующие шаги (уже компенсированные),
-   * приходят в их значении — на месте шага тип их не знает.
+   * Undoing a finished step; without it the step is skipped during compensations.
+   * The context is the one after the step (the output fields override the previous ones, as at runtime);
+   * fields that later steps (already compensated) overwrote
+   * arrive with their values: at the place of the step the type does not know them.
    */
   compensate?(args: SagaStepArgs<SagaContextMerge<Ctx, SagaStepOutput<Out>>>): Promise<void>;
   readonly retry?: SagaRetryOptions;
   readonly compensationRetry?: SagaRetryOptions;
-  /** Потолок выполнения шага (и компенсации), мс: по нему — отказ с повтором. */
+  /** The ceiling of the step execution (and compensation) in ms: exceeding it is a failure with a retry. */
   readonly timeoutMs?: number;
 }

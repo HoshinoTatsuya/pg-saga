@@ -14,43 +14,43 @@ import { SAGA_LAST_MOVE_SQL } from './saga-last-move-sql';
 import { sagaTableNamesOf } from './saga-table-names-of';
 
 /**
- * SQL доводки ЛЕТЯЩИХ данных версии 0.1.0 до 0.2.0 — выполнить ПОСЛЕ выкатки,
- * когда реплик 0.1.0 не осталось (они продолжали бы писать по-старому).
- * Идемпотентен; инструкции разделены `--> statement-breakpoint`. На объёме
- * выполняйте их ПО ОДНОЙ, каждую своей транзакцией (не одной миграцией): каждая
- * держит блокировки строк, которые меняет, до своего конца, а доставки саги
- * ждут строку экземпляра не дольше `lockTimeoutMs`.
+ * SQL that upgrades IN-FLIGHT data of version 0.1.0 to 0.2.0: run it AFTER the rollout,
+ * when no 0.1.0 replicas remain (they would keep writing the old way).
+ * Idempotent; statements are separated by `--> statement-breakpoint`. On large volumes
+ * run them ONE AT A TIME, each in its own transaction (not as one migration): each one
+ * holds the locks of the rows it changes until its end, and saga deliveries
+ * wait for the instance row no longer than `lockTimeoutMs`.
  *
- * 1. `wake_at` активных экземпляров — заново по ждущим сообщениям outbox ровно
- *    их адреса (поколение, фаза, шаг, попытка): срок таймера ответа или паузы
- *    повтора; у немедленной команды — NULL, как пишет 0.2.0. Сообщение, которое
- *    уже доставлялось (`attempts > 0`), срока не знает — его `next_attempt_at`
- *    стал сроком повтора релея, — и `wake_at` такого адреса не меняется. 0.1.0 его не писала (ждущий её таймера экземпляр до срока
- *    выглядел бы замёрзшим в `stalledReport` и `stalledForMs`) и не сбрасывала
- *    (экземпляр, чей ответ применила реплика 0.1.0, держал бы срок таймера
- *    уже пройденного шага и до него не был бы виден замёрзшим).
- * 2. `wake_at` активного экземпляра, которого не ждёт ни одно сообщение его
- *    адреса, — сброшен (тот же второй случай: доставка следующего шага ушла в
- *    DEAD, а срок остался от прежнего).
- * 3. Агрегаты ждущих сообщений: 0.1.0 клала таймер, отложенную команду, ответ
- *    участника и команду участнику (по умолчанию) в агрегат экземпляра — при
- *    FIFO по агрегату они держали бы за собой команды саги, а команда участнику
- *    — команды другим участникам (`SAGA_AGGREGATE_TYPE`). Команда участнику без
- *    номера шага в служебной части (чужое событие) не трогается.
+ * 1. The `wake_at` of active instances, recomputed from the waiting outbox messages of exactly
+ *    their address (generation, phase, step, attempt): the due time of a reply timer or a retry
+ *    pause; for an immediate command NULL, as 0.2.0 writes. A message that
+ *    was already delivered (`attempts > 0`) does not know the due time (its `next_attempt_at`
+ *    became the relay retry time), and the `wake_at` of such an address is not changed. 0.1.0 did not write it (an instance waiting for its timer
+ *    would look stalled in `stalledReport` and `stalledForMs` until the due time) and did not reset it
+ *    (an instance whose reply was applied by a 0.1.0 replica would keep the timer due time of
+ *    an already passed step and would not be visible as stalled until then).
+ * 2. The `wake_at` of an active instance that no message of its address waits for
+ *    is reset (the same second case: the delivery of the next step went
+ *    DEAD, and the due time was left from the previous one).
+ * 3. The aggregates of waiting messages: 0.1.0 put the timer, the deferred command, the participant
+ *    reply and the command to a participant (by default) into the instance aggregate: with
+ *    FIFO per aggregate they would hold up the saga commands, and a command to a participant
+ *    would hold up commands to other participants (`SAGA_AGGREGATE_TYPE`). A command to a participant without
+ *    a step number in the service part (a foreign event) is not touched.
  *
- * Схема таблиц до 0.4.0 (можно до выкатки 0.4.0: реплики 0.3.0 пишут только
- * разрешённые значения):
+ * The table schema before 0.4.0 (can be done before the 0.4.0 rollout: 0.3.0 replicas write only
+ * allowed values):
  *
- * 4. CHECK экземпляров (статус, в том числе `blocked`; шаг, попытка, поколение)
- *    и журнала (фаза) — `NOT VALID`, затем `VALIDATE`: добавление не держит
- *    таблицу под исключительной блокировкой на время проверки строк, а
- *    проверка идёт под `SHARE UPDATE EXCLUSIVE` (запись не останавливает).
- *    Строка, нарушающая ограничение, — отказ `VALIDATE` (23514): исправьте её и
- *    повторите. Уже есть ограничение с этим именем — добавление пропускается.
- * 5. Индекс `(status, последнее движение, id)` для замёрзших и сторожа —
- *    `CREATE INDEX CONCURRENTLY IF NOT EXISTS`: ВНЕ транзакции (миграция в
- *    транзакции на нём откажет). Прерванная сборка оставляет индекс
- *    `INVALID` — удалите его (`DROP INDEX CONCURRENTLY`) и повторите.
+ * 4. The CHECK of instances (status, including `blocked`; step, attempt, generation)
+ *    and of the journal (phase), `NOT VALID`, then `VALIDATE`: adding it does not hold the
+ *    table under an exclusive lock while the rows are checked, and
+ *    the check runs under `SHARE UPDATE EXCLUSIVE` (it does not stop writes).
+ *    A row that violates the constraint makes `VALIDATE` fail (23514): fix it and
+ *    repeat. If a constraint with this name already exists, adding it is skipped.
+ * 5. The index `(status, last move, id)` for the stalled queries and the watch:
+ *    `CREATE INDEX CONCURRENTLY IF NOT EXISTS`: OUTSIDE a transaction (a migration in
+ *    a transaction fails on it). An interrupted build leaves the index
+ *    `INVALID`: drop it (`DROP INDEX CONCURRENTLY`) and repeat.
  */
 export const sagaUpgradeSql = (options: SagaUpgradeSqlOptions): string => {
   const schema = options?.schema === undefined ? undefined : identifier('schema', options.schema);
@@ -77,20 +77,20 @@ export const sagaUpgradeSql = (options: SagaUpgradeSqlOptions): string => {
   if (zone !== undefined && (typeof zone !== 'string' || !/^[A-Za-z0-9_+\-/:]{1,64}$/.test(zone))) {
     throw new SagaConfigError(
       'outboxNaiveTimeZone',
-      `имя зоны (Europe/Moscow, UTC), получено ${sagaValueText(zone)}`,
+      `a time zone name (Europe/Moscow, UTC), got ${sagaValueText(zone)}`,
     );
   }
   const due = zone === undefined ? 'o.next_attempt_at' : `(o.next_attempt_at AT TIME ZONE ${literal(zone)})`;
   const pending = literal(OUTBOX_STATUS.pending);
   const legacy = literal(SAGA_AGGREGATE_TYPE.command);
   const active = `(${literal(SAGA_STATUS.running)}, ${literal(SAGA_STATUS.compensating)})`;
-  // Ждущие (и доставляемые сейчас) таймеры и команды исполнителю — по адресу.
-  // Срок сообщение несёт, только пока его не доставляли (`attempts = 0`, иначе
-  // `next_attempt_at` — срок повтора релея, а не саги): адрес с таким
-  // сообщением (`known` ложно) `wake_at` не меняет — записала 0.2.0 — верный,
-  // 0.1.0 не писала — NULL, простой считается от сдвига. Срок несёт сообщение,
-  // записанное отложенным (`next_attempt_at` позже записи): таймер ответа и
-  // пауза повтора; немедленной команде 0.2.0 срока не пишет (NULL).
+  // Waiting (and currently delivered) timers and commands to the executor, by address.
+  // A message carries a due time only while it has not been delivered (`attempts = 0`, otherwise
+  // `next_attempt_at` is the relay retry time, not the saga's): an address with such a
+  // message (`known` is false) does not change `wake_at`: written by 0.2.0 it is correct,
+  // not written by 0.1.0 it is NULL, and idle time counts from the move. A due time is carried by a message
+  // written as deferred (`next_attempt_at` later than the write): a reply timer and
+  // a retry pause; for an immediate command 0.2.0 writes no due time (NULL).
   const carries = 'o.next_attempt_at > o.created_at';
   const awaited =
     'WITH m AS (\n' +
@@ -125,8 +125,8 @@ export const sagaUpgradeSql = (options: SagaUpgradeSqlOptions): string => {
       `event_type = ${literal(types.command)} AND next_attempt_at > created_at`,
     ),
     ownId(SAGA_AGGREGATE_TYPE.reply, `event_type = ${literal(types.reply)}`),
-    // Команда участнику — в агрегат своего шага (`sagaRemoteAggregateType`),
-    // id агрегата остаётся id экземпляра.
+    // A command to a participant goes to the aggregate of its step (`sagaRemoteAggregateType`),
+    // the aggregate id stays the instance id.
     `UPDATE ${outbox} SET aggregate_type = ${literal(`${SAGA_AGGREGATE_TYPE.remote}:`)} || (payload->'sagaCommand'->>'stepIndex')\n` +
       ` WHERE status = ${pending} AND aggregate_type = ${legacy} AND payload->'sagaCommand' ? 'stepIndex'\n` +
       `   AND event_type NOT IN (${literal(types.command)}, ${literal(types.timer)}, ${literal(types.reply)});`,

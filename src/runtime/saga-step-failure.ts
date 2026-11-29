@@ -1,14 +1,14 @@
 /**
- * Отказ САМОГО шага (его функции, построителя команды, формы выхода), а не
- * инфраструктуры. Только он записывается как отказ шага (повтор или
- * компенсации); обрыв соединения, неизвестный исход COMMIT и прочие отказы
- * транзакции уходят наружу — доставку повторит outbox, а inbox не даст
- * применить её дважды.
+ * A failure of the step ITSELF (its function, the command builder, the output shape), not of the
+ * infrastructure. Only it is recorded as a step failure (a retry or
+ * compensations); a connection break, an unknown COMMIT outcome and other transaction
+ * failures go out: the outbox retries the delivery, and the inbox does not let it
+ * be applied twice.
  */
 export class SagaStepFailure extends Error {
   public override readonly name = 'SagaStepFailure';
 
   public constructor(public readonly reason: unknown) {
-    super('отказ шага саги', { cause: reason });
+    super('saga step failure', { cause: reason });
   }
 }

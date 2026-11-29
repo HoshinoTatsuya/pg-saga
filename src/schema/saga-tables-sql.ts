@@ -4,18 +4,18 @@ import { SAGA_LAST_MOVE_SQL } from './saga-last-move-sql';
 import { sagaTableNamesOf } from './saga-table-names-of';
 
 /**
- * DDL таблиц саги для ручной миграции — те же таблицы, что `defineSagaTables`
- * (сверка по каталогу базы — в спеке). Инструкции разделены
- * `--> statement-breakpoint`, как в миграциях drizzle-kit.
+ * The DDL of the saga tables for a manual migration: the same tables as `defineSagaTables`
+ * (checked against the database catalog in a spec). Statements are separated by
+ * `--> statement-breakpoint`, as in drizzle-kit migrations.
  *
- * Время — `timestamp with time zone`: значения пишутся часами процесса
- * параметром запроса, и смещение сохраняется при любой зоне сервера.
- * Журнал удаляется вместе с экземпляром (`ON DELETE CASCADE`).
+ * Time is `timestamp with time zone`: values are written by the process clock as
+ * a query parameter, and the offset is kept with any server time zone.
+ * The journal is deleted together with the instance (`ON DELETE CASCADE`).
  */
 export const sagaTablesSql = (options: SagaTablesOptions): string => {
   const n = sagaTableNamesOf(options);
-  // Таблица в своей схеме — квалифицированное имя; индексы и ограничения
-  // ложатся в схему таблицы сами.
+  // A table in its own schema gets a qualified name; indexes and constraints
+  // land in the table schema by themselves.
   const q = (table: string): string => (n.schema === undefined ? `"${table}"` : `"${n.schema}"."${table}"`);
   const time = 'timestamp with time zone';
   return [

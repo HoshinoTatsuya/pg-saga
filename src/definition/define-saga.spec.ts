@@ -5,7 +5,7 @@ import { defineSaga } from './define-saga';
 const noop = async (): Promise<void> => undefined;
 
 describe('defineSaga', () => {
-  it('шаги по порядку, повтор по умолчанию и свой, таймауты; построитель неизменяем', () => {
+  it('steps in order, the default and an own retry, timeouts; the builder is immutable', () => {
     const base = defineSaga<{ id: string }>('order', { version: 3 }).step('a', { execute: noop });
     const one = base.step('b', { execute: noop, retry: { maxAttempts: 7 }, timeoutMs: 50 }).build();
     const other = base
@@ -13,7 +13,7 @@ describe('defineSaga', () => {
       .build();
 
     expect(one.steps.map((step) => [step.name, step.kind, step.timeoutMs, step.retry.maxAttempts])).toEqual([
-      // Без своего потолка — потолок по умолчанию (меньше доставки релея), не «без потолка».
+      // Without its own ceiling, the default ceiling (less than the relay delivery), not "no ceiling".
       ['a', 'local', SAGA_DEFAULTS.localStepTimeoutMs, SAGA_DEFAULTS.stepRetry.maxAttempts],
       ['b', 'local', 50, 7],
     ]);
@@ -26,9 +26,9 @@ describe('defineSaga', () => {
     });
   });
 
-  it('шаг меняет тип поля контекста — следующий шаг видит НОВЫЙ тип (не never)', async () => {
-    // Проверка — компиляцией: при пересечении `Ctx & Out` контекст здесь
-    // схлопывался в never, и `context.status` не компилировалось.
+  it('a step changes the type of a context field: the next step sees the NEW type (not never)', async () => {
+    // Checked by compilation: with the intersection `Ctx & Out` the context here
+    // collapsed to never, and `context.status` did not compile.
     const seen: string[] = [];
     const saga = defineSaga<{ status: 'new'; amount: number | string }>('typed', { version: 1 })
       .step('pay', { execute: async () => ({ status: 'paid' as const, amount: 5 }) })
@@ -46,17 +46,17 @@ describe('defineSaga', () => {
   });
 
   it.each([
-    ['пустое имя саги', () => defineSaga('', { version: 1 })],
-    ['версия 0', () => defineSaga('s', { version: 0 })],
-    ['версия дробная', () => defineSaga('s', { version: 1.5 })],
-    ['нет шагов', () => defineSaga('s', { version: 1 }).build()],
+    ['an empty saga name', () => defineSaga('', { version: 1 })],
+    ['version 0', () => defineSaga('s', { version: 0 })],
+    ['a fractional version', () => defineSaga('s', { version: 1.5 })],
+    ['no steps', () => defineSaga('s', { version: 1 }).build()],
     [
-      'повтор имени шага',
+      'a repeated step name',
       () => defineSaga('s', { version: 1 }).step('a', { execute: noop }).step('a', { execute: noop }),
     ],
-    ['нет execute', () => defineSaga('s', { version: 1 }).step('a', {} as never)],
+    ['no execute', () => defineSaga('s', { version: 1 }).step('a', {} as never)],
     [
-      'remoteStep без timeoutMs',
+      'remoteStep without timeoutMs',
       () =>
         defineSaga('s', { version: 1 }).remoteStep('a', {
           command: () => ({ eventType: 'x', payload: 1 }),
@@ -67,26 +67,29 @@ describe('defineSaga', () => {
       () => defineSaga('s', { version: 1 }).step('a', { execute: noop, retry: { maxAttempts: 0 } }),
     ],
     [
-      'крышка паузы меньше базы',
+      'a pause cap less than the base',
       () =>
         defineSaga('s', { version: 1 }).step('a', {
           execute: noop,
           retry: { backoffMs: 10, maxBackoffMs: 5 },
         }),
     ],
-    ['имя шага длиннее 64', () => defineSaga('s', { version: 1 }).step('x'.repeat(65), { execute: noop })],
-    // Имена уходят в jsonb (steps) и text: непарный суррогат jsonb отвергает (22P02
-    // на start в транзакции вызывающего), а text драйвер заменяет на U+FFFD.
     [
-      'непарный суррогат в имени шага',
+      'a step name longer than 64',
+      () => defineSaga('s', { version: 1 }).step('x'.repeat(65), { execute: noop }),
+    ],
+    // Names go into jsonb (steps) and text: jsonb rejects a lone surrogate (22P02
+    // on start in the caller's transaction), and the driver replaces it with U+FFFD in text.
+    [
+      'a lone surrogate in a step name',
       () => defineSaga('s', { version: 1 }).step('a\ud800', { execute: noop }),
     ],
-    ['непарный суррогат в имени саги', () => defineSaga('s\udc00', { version: 1 })],
-  ])('%s — отказ при определении', (_label, build) => {
+    ['a lone surrogate in a saga name', () => defineSaga('s\udc00', { version: 1 })],
+  ])('%s: refused at definition', (_label, build) => {
     expect(build).toThrow(SagaConfigError);
   });
 
-  it('типы: следующий шаг видит выход предыдущих, чужое поле не компилируется', () => {
+  it('types: the next step sees the output of the previous ones, a foreign field does not compile', () => {
     const saga = defineSaga<{ orderId: string }>('typed', { version: 1 })
       .step('reserve', { execute: async () => ({ reservationId: 'r' }) })
       .remoteStep<{ chargeId: string }>('charge', {
@@ -97,7 +100,7 @@ describe('defineSaga', () => {
       .step('ship', {
         execute: async ({ context }) => {
           const ids: string[] = [context.orderId, context.reservationId, context.chargeId];
-          // @ts-expect-error — поля, которого не даёт ни один шаг, в контексте нет
+          // @ts-expect-error: a field no step provides is not in the context
           const missing: string = context.trackingId;
           return { shipped: ids.join(':') + String(missing) };
         },

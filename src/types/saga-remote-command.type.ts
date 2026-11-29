@@ -1,18 +1,18 @@
-/** Команда удалённому участнику: событие outbox, которое доставит релей. */
+/** A command to a remote participant: an outbox event the relay will deliver. */
 export interface SagaRemoteCommand {
-  /** Тип события outbox — по нему порт доставки выбирает участника. */
+  /** The outbox event type: the delivery port picks the participant by it. */
   readonly eventType: string;
-  /** Данные команды (JSON); участник получит их в `data` разобранной команды. */
+  /** The command data (JSON); the participant gets it in `data` of the parsed command. */
   readonly payload: unknown;
   /**
-   * `aggregate_type` события — участник в FIFO outbox по агрегату (`aggregate_id`
-   * — id экземпляра). По умолчанию `saga-remote:<номер шага>`: команды одного
-   * шага идут по порядку и не держат команды другим участникам. Свой тип — одна
-   * очередь на все команды экземпляра с этим типом: выполнению и компенсации
-   * шага — один тип, разным участникам — разные; не `saga` (агрегат команд
-   * самой саги — их держала бы команда лежащему участнику).
+   * The event `aggregate_type`: the participant in the outbox FIFO per aggregate (`aggregate_id`
+   * is the instance id). By default `saga-remote:<step number>`: the commands of one
+   * step go in order and do not hold up commands to other participants. An own type is one
+   * queue for all commands of the instance with this type: the execution and compensation of a
+   * step need one type, different participants need different ones; not `saga` (the aggregate of the
+   * saga's own commands: a command to a participant that is down would hold them up).
    */
   readonly aggregateType?: string;
-  /** Заголовки события (только с опцией `headers` у outbox). */
+  /** Event headers (only with the `headers` option of the outbox). */
   readonly headers?: Readonly<Record<string, string>>;
 }

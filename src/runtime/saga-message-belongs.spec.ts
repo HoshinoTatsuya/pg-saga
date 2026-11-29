@@ -8,11 +8,11 @@ const address = { sagaId: 'order:1', generation: 0, phase: 'execute', stepIndex:
 const message = (commandId: string): SagaCommandPayload => ({ commandId, ...address });
 
 /**
- * id, которые версия 0.1.0 выдавала для адреса `order:1`/0/execute/1/1 —
- * ЛИТЕРАЛАМИ: посчитаны отдельно (uuid v5 по SHA-1 пространства имён пакета и
- * строки `вид␟sagaId␟поколение␟фаза␟шаг␟попытка` её формулы), а не той же
- * функцией, что проверяется. Иначе правка формулы без воплощения прошла бы
- * спеку, а летящие сообщения 0.1.0 перестали бы приниматься.
+ * The ids that version 0.1.0 issued for the address `order:1`/0/execute/1/1, as
+ * LITERALS: computed separately (uuid v5 by SHA-1 of the package namespace and the
+ * string `kind␟sagaId␟generation␟phase␟step␟attempt` of its formula), not by the same
+ * function that is being checked. Otherwise a change of the formula without the incarnation would pass
+ * the spec, and in-flight 0.1.0 messages would stop being accepted.
  */
 const V010 = {
   timer: '5c5c3921-6adc-550a-a304-d5efc1c14cb6',
@@ -20,11 +20,11 @@ const V010 = {
   remote: '9fd96c7c-7340-5478-a25f-0d3a6d8096db',
 } as const;
 
-describe('sagaMessageBelongs: сообщение выдано этим воплощением', () => {
+describe('sagaMessageBelongs: the message was issued by this incarnation', () => {
   const current = sagaMessageId.timer({ ...address, incarnation: INCARNATION });
   const previous = sagaMessageId.timer({ ...address, incarnation: INCARNATION - 1 });
 
-  it('id формата 0.1.0 (без воплощения) — ровно те, что выдавала 0.1.0', () => {
+  it('0.1.0 format ids (without an incarnation) are exactly the ones 0.1.0 issued', () => {
     expect({
       timer: sagaMessageId.timer({ ...address, incarnation: null }),
       command: sagaMessageId.command({ ...address, incarnation: null }),
@@ -33,24 +33,29 @@ describe('sagaMessageBelongs: сообщение выдано этим вопл�
   });
 
   it.each([
-    ['id этого воплощения', INCARNATION, current, true],
-    ['id прежнего воплощения того же id саги (до prune)', INCARNATION, previous, false],
-    ['id формата 0.1.0 у экземпляра 0.2.0', INCARNATION, V010.timer, false],
-    ['id формата 0.1.0 у экземпляра, начатого 0.1.0 (летящее сообщение)', null, V010.timer, true],
-    ['id с воплощением у экземпляра, начатого 0.1.0', null, current, false],
-    ['произвольный uuid у экземпляра, начатого 0.1.0', null, '00000000-0000-4000-8000-000000000000', false],
+    ['an id of this incarnation', INCARNATION, current, true],
+    ['an id of a previous incarnation of the same saga id (before prune)', INCARNATION, previous, false],
+    ['a 0.1.0 format id for a 0.2.0 instance', INCARNATION, V010.timer, false],
+    ['a 0.1.0 format id for an instance started by 0.1.0 (an in-flight message)', null, V010.timer, true],
+    ['an id with an incarnation for an instance started by 0.1.0', null, current, false],
     [
-      'id другого вида сообщения (команда вместо таймера)',
+      'an arbitrary uuid for an instance started by 0.1.0',
+      null,
+      '00000000-0000-4000-8000-000000000000',
+      false,
+    ],
+    [
+      'an id of another message kind (a command instead of a timer)',
       INCARNATION,
       sagaMessageId.command({ ...address, incarnation: INCARNATION }),
       false,
     ],
-    ['id другого вида у экземпляра 0.1.0 (команда вместо таймера)', null, V010.command, false],
+    ['an id of another kind for a 0.1.0 instance (a command instead of a timer)', null, V010.command, false],
   ] as const)('%s → %s', (_name, incarnation, id, expected) => {
     expect(sagaMessageBelongs('timer', { id: 'order:1', incarnation }, message(id))).toBe(expected);
   });
 
-  it('поля адреса участвуют в id: другая попытка с тем же id — не своя', () => {
+  it('the address fields take part in the id: another attempt with the same id is not ours', () => {
     expect(
       sagaMessageBelongs(
         'timer',

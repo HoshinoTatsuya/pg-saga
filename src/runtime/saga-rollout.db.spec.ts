@@ -18,13 +18,13 @@ import {
 import { sagaMessageId } from './saga-message-id';
 
 /**
- * Порядок выкатки 0.1.0 → 0.2.0. Участник с разборщиком 0.1.0 принимает только
- * ключ шага формата 1: экземплярам, начатым 0.1.0, оркестратор 0.2.0 шлёт
- * именно его (и id сообщений её формата), — летящие саги доезжают при любом
- * порядке. Экземпляру 0.2.0 ключ — с воплощением, и разборщик 0.1.0 отвергает
- * КАЖДУЮ его команду: поэтому участников обновляют ДО оркестратора.
+ * The rollout order 0.1.0 → 0.2.0. A participant with the 0.1.0 parser accepts only
+ * a format 1 step key: to instances started by 0.1.0 the 0.2.0 orchestrator sends
+ * exactly that (and message ids of its format), so in-flight sagas finish in any
+ * order. A 0.2.0 instance has a key with an incarnation, and the 0.1.0 parser rejects
+ * EVERY one of its commands: that is why participants are updated BEFORE the orchestrator.
  */
-describeDb('выкатка: участник на разборщике 0.1.0 и оркестратор 0.2.0', () => {
+describeDb('rollout: a participant on the 0.1.0 parser and a 0.2.0 orchestrator', () => {
   let database: TestDatabase;
   let clock: TestClock;
 
@@ -51,7 +51,7 @@ describeDb('выкатка: участник на разборщике 0.1.0 и 
     })
     .build();
 
-  /** Участник 0.1.0: разбор её функцией, ответ — на каждую команду; отказ разбора — в `rejected`. */
+  /** A 0.1.0 participant: parsing by its function, a reply to every command; a parse failure goes to `rejected`. */
   const legacyParticipant = (seen: string[], rejected: string[], answer: boolean) =>
     ((replica) => {
       const port: OutboxDeliveryPort = async (delivery) => {
@@ -75,7 +75,7 @@ describeDb('выкатка: участник на разборщике 0.1.0 и 
       ] as const;
     }) satisfies Parameters<typeof createReplica>[0]['participants'];
 
-  it('экземпляр 0.1.0: выполнение и компенсация уходят с ключом формата 1 — участник 0.1.0 их разбирает, сага доезжает', async () => {
+  it('a 0.1.0 instance: execution and compensation go with a format 1 key: the 0.1.0 participant parses them, the saga finishes', async () => {
     const seen: string[] = [];
     const rejected: string[] = [];
     const replica = createReplica({
@@ -86,7 +86,7 @@ describeDb('выкатка: участник на разборщике 0.1.0 и 
     });
     await startAsV010(replica, definition, 'old-done', { orderId: '1' });
     await pump(clock, [replica]);
-    // Компенсация: отмена после отправки команды — участник получит возврат.
+    // The compensation: a cancellation after the command is sent: the participant gets a refund.
     const silent = createReplica({
       pool: database.pool,
       clock,
@@ -97,7 +97,9 @@ describeDb('выкатка: участник на разборщике 0.1.0 и 
     for (let pass = 0; pass < 4; pass += 1) {
       await silent.relay.runOnce();
     }
-    await silent.transaction((tx) => silent.orchestrator.cancel(tx, 'old-cancel', 'клиент передумал'));
+    await silent.transaction((tx) =>
+      silent.orchestrator.cancel(tx, 'old-cancel', 'the customer changed their mind'),
+    );
     for (let pass = 0; pass < 4; pass += 1) {
       await silent.relay.runOnce();
     }
@@ -115,12 +117,12 @@ describeDb('выкатка: участник на разборщике 0.1.0 и 
         'compensate old-cancel:compensate:0',
       ],
       done: SAGA_STATUS.completed,
-      // Ответа на возврат нет (участник молчит) — экземпляр ждёт его.
+      // There is no reply to the refund (the participant is silent): the instance waits for it.
       cancelled: SAGA_STATUS.compensating,
     });
   });
 
-  it('экземпляр 0.2.0: разборщик 0.1.0 отвергает каждую его команду, разборщик 0.2.0 — принимает (участники — до оркестратора)', async () => {
+  it('a 0.2.0 instance: the 0.1.0 parser rejects each of its commands, the 0.2.0 parser accepts them (participants before the orchestrator)', async () => {
     const seen: string[] = [];
     const rejected: string[] = [];
     const replica = createReplica({
@@ -145,7 +147,7 @@ describeDb('выкатка: участник на разборщике 0.1.0 и 
     }).toEqual({
       seen: [],
       rejected: [
-        `pg-saga: команда участнику: stepKey не сходится с адресом — new-1#${instance.incarnation}:execute:0`,
+        `pg-saga: command to a participant: stepKey does not match the address: new-1#${instance.incarnation}:execute:0`,
       ],
       status: SAGA_STATUS.running,
       current: `new-1#${instance.incarnation}:execute:0`,
@@ -154,17 +156,17 @@ describeDb('выкатка: участник на разборщике 0.1.0 и 
   });
 
   /**
-   * Старая админка или CLI (0.1.0) повторяет застрявший экземпляр 0.2.0: поднимает
-   * поколение и пишет команду с id своего формата (без воплощения). Экземпляр
-   * эту команду не примет (`stale`) — но и не промолчит: строка в логе называет
-   * причину. Двойник — устаревшая команда с чужой попыткой: обычный `stale`
-   * без этой строки.
+   * An old admin or CLI (0.1.0) retries a stuck 0.2.0 instance: it raises the
+   * generation and writes a command with an id of its format (without an incarnation). The instance
+   * will not accept this command (`stale`), but it will not stay silent either: a log line names the
+   * reason. The counterpart is a stale command with a foreign attempt: an ordinary `stale`
+   * without this line.
    */
-  it('команда ручного повтора от админки 0.1.0 экземпляру 0.2.0 — stale с предупреждением; чужая попытка — без него', async () => {
+  it('a manual retry command from the 0.1.0 admin to a 0.2.0 instance is stale with a warning; a foreign attempt, without it', async () => {
     const replica = createReplica({ pool: database.pool, clock, definitions: [definition] });
     await replica.start(definition, 'new-retry', { orderId: '1' });
     const instance = await instanceOf(replica, 'new-retry');
-    // Что пишет SagaAdmin 0.1.0: новое поколение, попытка 1, id её формата.
+    // What SagaAdmin 0.1.0 writes: a new generation, attempt 1, an id of its format.
     await database.pool.query(
       `UPDATE ${TEST_TABLES.instances} SET generation = 1, attempt = 1 WHERE id = 'new-retry'`,
     );
@@ -189,7 +191,7 @@ describeDb('выкатка: участник на разборщике 0.1.0 и 
     expect({ handled, warnings: replica.sagaWarnings }).toEqual({
       handled: { legacy: 'stale', otherAttempt: 'stale' },
       warnings: [
-        expect.stringContaining(`команда ${legacy.commandId} с адресом, который ждёт экземпляр new-retry`),
+        expect.stringContaining(`command ${legacy.commandId} with the address instance new-retry waits for`),
       ],
     });
   });

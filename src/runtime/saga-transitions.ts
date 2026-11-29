@@ -13,20 +13,20 @@ import { sagaBackoffMs } from './saga-backoff-ms';
 import { sagaErrorText } from './saga-error-text';
 
 /**
- * Переходы экземпляра — чистые функции: по определению, экземпляру и исходу
- * шага — новое состояние, записи журнала, следующая команда и сигналы метрик.
- * Пишет их оркестратор одной транзакцией.
+ * Instance transitions are pure functions: from the definition, the instance and the step
+ * outcome they produce the new state, journal entries, the next command and metric signals.
+ * The orchestrator writes them in one transaction.
  */
 export class SagaTransitions {
-  /** Фаза, которую ждёт экземпляр: выполнение у `running`, компенсация у остальных. */
+  /** The phase the instance waits for: execution for `running`, compensation for the others. */
   public static phaseOf(instance: SagaInstance): SagaPhase {
     return instance.status === SAGA_STATUS.running ? SAGA_PHASE.execute : SAGA_PHASE.compensate;
   }
 
   /**
-   * Ближайший к `from` шаг (включительно, вниз к нулю), которому есть что
-   * компенсировать; нет — `-1`. Компенсации идут СТРОГО в обратном порядке
-   * завершения: каждый следующий поиск начинается ниже компенсированного.
+   * The step nearest to `from` (inclusive, downwards to zero) that has something
+   * to compensate; none gives `-1`. Compensations go STRICTLY in the reverse order of
+   * completion: every next search starts below the compensated one.
    */
   public static compensationFrom(definition: SagaDefinition, from: number): number {
     for (let index = Math.min(from, definition.steps.length - 1); index >= 0; index -= 1) {
@@ -38,7 +38,7 @@ export class SagaTransitions {
     return -1;
   }
 
-  /** Шаг или компенсация выполнены. */
+  /** A step or a compensation is done. */
   public static success(
     definition: SagaDefinition,
     instance: SagaInstance,
@@ -125,17 +125,17 @@ export class SagaTransitions {
   }
 
   /**
-   * Отмена идущей саги вызывающим: новое поколение (сообщения прежнего — его
-   * команда, таймер, поздний ответ — больше не применяются) и компенсации
-   * выполненных шагов в обратном порядке. Текущий локальный шаг не выполнен
-   * (его транзакция не зафиксирована) — компенсировать нечего; текущий
-   * УДАЛЁННЫЙ — исход неизвестен (команда могла уйти), компенсируется и он, а
-   * без компенсации — запись `uncompensated-uncertain`, как при таймауте.
+   * A cancellation of a running saga by the caller: a new generation (the messages of the previous one, its
+   * command, timer, late reply, are no longer applied) and compensations of the
+   * executed steps in reverse order. The current local step is not done
+   * (its transaction is not committed): there is nothing to compensate; the current
+   * REMOTE one has an unknown outcome (the command may have been sent), so it is compensated too, and
+   * without a compensation it gets an `uncompensated-uncertain` entry, as on a timeout.
    *
-   * Компенсировать нечего — сага завершается здесь же, в транзакции
-   * вызывающего, где хука быть не может (она может откатиться). Тогда вместо
-   * сигнала — команда-уведомление с адресом завершённого экземпляра:
-   * оркестратор вызовет хук `compensated` после фиксации своей транзакции.
+   * If there is nothing to compensate, the saga finishes right here, in the caller's
+   * transaction, where there can be no hook (it may roll back). Then instead of
+   * a signal there is a notification command with the address of the finished instance:
+   * the orchestrator calls the `compensated` hook after committing its own transaction.
    */
   public static cancel(
     definition: SagaDefinition,
@@ -144,7 +144,7 @@ export class SagaTransitions {
     now: Date,
   ): SagaTransition {
     const step = SagaTransitions._step(definition, instance.stepIndex);
-    const failure = sagaErrorText(`отменено: ${reason}`);
+    const failure = sagaErrorText(`cancelled: ${reason}`);
     const next = { ...instance, generation: instance.generation + 1 };
     const remote = step.kind === 'remote';
     const unprotected =
@@ -157,7 +157,7 @@ export class SagaTransitions {
               step: step.name,
               attempt: instance.attempt,
               generation: instance.generation,
-              detail: `сага отменена, когда команда шага ${step.name} могла уйти, а компенсации у него нет — проверьте эффект у участника`,
+              detail: `the saga was cancelled when the command of step ${step.name} may have been sent, and it has no compensation: check the effect at the participant`,
             },
           ]
         : [];
@@ -186,7 +186,7 @@ export class SagaTransitions {
     };
   }
 
-  /** Шаг или компенсация отказали. */
+  /** A step or a compensation failed. */
   public static failure(
     definition: SagaDefinition,
     instance: SagaInstance,
@@ -194,8 +194,8 @@ export class SagaTransitions {
     now: Date,
     random: () => number,
   ): SagaTransition {
-    // Текст — через ту же обрезку и чистку, что у всех вызывающих: новый
-    // вызывающий без `sagaErrorText` не переполнит журнал и не пронесёт NUL.
+    // The text goes through the same truncation and cleaning as for all callers: a new
+    // caller without `sagaErrorText` will not overflow the journal or carry NUL.
     const failure = { ...rawFailure, error: sagaErrorText(rawFailure.error) };
     const index = instance.stepIndex;
     const step = SagaTransitions._step(definition, index);
@@ -247,8 +247,8 @@ export class SagaTransitions {
       };
     }
     if (!executing) {
-      // Компенсация исчерпала повторы: дальше — только человек. Экземпляр
-      // остаётся на этом шаге, чтобы ручной повтор продолжил с него же.
+      // The compensation exhausted its retries: from here only a human. The instance
+      // stays on this step, so that a manual retry continues from it.
       return {
         state: { ...SagaTransitions._state(instance), status: SAGA_STATUS.stuck, lastError: failure.error },
         journal: [entry, SagaTransitions._sagaEvent(instance, SAGA_JOURNAL_EVENT.sagaStuck, failure.error)],
@@ -259,15 +259,15 @@ export class SagaTransitions {
         ],
       };
     }
-    // Исход неизвестен, а отменить шаг нечем: компенсации пройдут мимо него
-    // молча, хотя участник мог шаг выполнить. Человеку это надо видеть.
+    // The outcome is unknown, and there is nothing to undo the step with: compensations will pass it
+    // silently, although the participant may have done the step. A human needs to see this.
     const unprotected =
       failure.uncertain && step.compensate === null && step.compensation === null
         ? [
             {
               ...entry,
               event: SAGA_JOURNAL_EVENT.uncompensatedUncertain,
-              detail: `исход шага ${step.name} неизвестен, а компенсации у него нет — проверьте эффект у участника`,
+              detail: `the outcome of step ${step.name} is unknown, and it has no compensation: check the effect at the participant`,
             },
           ]
         : [];
@@ -282,7 +282,7 @@ export class SagaTransitions {
     );
   }
 
-  /** Следующая компенсация ниже `from` (включительно) или конец саги компенсациями. */
+  /** The next compensation below `from` (inclusive) or the end of the saga by compensations. */
   private static _compensateNext(
     definition: SagaDefinition,
     instance: SagaInstance,
@@ -361,7 +361,7 @@ export class SagaTransitions {
   private static _step(definition: SagaDefinition, index: number): SagaStep {
     const step = definition.steps[index];
     if (step === undefined) {
-      throw new Error(`pg-saga: у саги ${definition.name} нет шага ${index}`);
+      throw new Error(`pg-saga: saga ${definition.name} has no step ${index}`);
     }
     return step;
   }

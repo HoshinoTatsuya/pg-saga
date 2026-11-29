@@ -3,9 +3,9 @@ import { SagaConfigError } from '../errors/saga-config.error';
 import { sagaValueText } from '../runtime/saga-value-text';
 
 /**
- * Длительность, мс (порог простоя, окно среза): целое от 1 до
- * `SAGA_LIMIT.durationMaxMs`. В колонку она не пишется — int4 (≈ 24,8 суток)
- * ей не потолок; потолок общий у API и CLI.
+ * A duration in ms (an idle threshold, a snapshot window): an integer from 1 to
+ * `SAGA_LIMIT.durationMaxMs`. It is not written to a column, so int4 (≈ 24.8 days)
+ * is not its ceiling; the ceiling is shared by the API and the CLI.
  */
 export const durationMs = (field: string, value: unknown): number => {
   if (
@@ -16,7 +16,7 @@ export const durationMs = (field: string, value: unknown): number => {
   ) {
     throw new SagaConfigError(
       field,
-      `целое число мс от 1 до ${SAGA_LIMIT.durationMaxMs}, получено ${sagaValueText(value)}`,
+      `an integer number of ms from 1 to ${SAGA_LIMIT.durationMaxMs}, got ${sagaValueText(value)}`,
     );
   }
   return value;

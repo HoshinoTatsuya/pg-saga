@@ -3,14 +3,14 @@ import type { SagaInstance } from '../types/saga-instance.type';
 import { sagaMessageId } from './saga-message-id';
 
 /**
- * Сообщение выдано ЭТИМ воплощением экземпляра: его id совпадает с
- * детерминированным id от адреса сообщения и воплощения экземпляра. Сверка
- * одних полей адреса пропускала сообщения прежнего воплощения того же id
- * (после `prune` и нового старта): таймер прежнего отваливал шаг нового по
- * таймауту, а задержанный ответ прежнего вливал в новый чужие данные.
+ * The message was issued by THIS incarnation of the instance: its id matches the
+ * deterministic id from the message address and the instance incarnation. Checking
+ * only the address fields let through messages of a previous incarnation with the same id
+ * (after `prune` and a new start): a timer of the previous one failed a step of the new one by
+ * timeout, and a delayed reply of the previous one merged foreign data into the new one.
  *
- * Экземпляр версии 0.1.0 (воплощения нет) выдаёт и принимает id её формата —
- * ровно те, что пишет и реплика 0.1.0 в смешанном флоте.
+ * An instance of version 0.1.0 (no incarnation) issues and accepts ids of its format:
+ * exactly the ones a 0.1.0 replica in a mixed fleet writes.
  */
 export const sagaMessageBelongs = (
   kind: 'command' | 'remote' | 'timer',

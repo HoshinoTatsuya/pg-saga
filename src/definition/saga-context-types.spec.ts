@@ -3,12 +3,12 @@ import { join } from 'node:path';
 import ts from 'typescript';
 
 /**
- * Типы контекста — на реалистичном использовании (`testing/saga-consumer-types.ts`)
- * под настройками пакета (`strict`, `exactOptionalPropertyTypes`): ни одной
- * ошибки, в том числе «неиспользованной» `@ts-expect-error` (тип стал `any`).
+ * Context types on realistic usage (`testing/saga-consumer-types.ts`)
+ * under the package settings (`strict`, `exactOptionalPropertyTypes`): not a single
+ * error, including an "unused" `@ts-expect-error` (a type became `any`).
  */
-describe('типы контекста саги у потребителя', () => {
-  it('проба компилируется без ошибок под tsc --strict', () => {
+describe('saga context types in a consumer', () => {
+  it('the probe compiles without errors under tsc --strict', () => {
     const root = join(__dirname, '..', '..');
     const config = ts.getParsedCommandLineOfConfigFile(
       join(root, 'tsconfig.json'),
@@ -21,7 +21,7 @@ describe('типы контекста саги у потребителя', () =>
       },
     );
     if (config === undefined) {
-      throw new Error('tsconfig.json не прочитан');
+      throw new Error('tsconfig.json could not be read');
     }
     const fixture = join(root, 'src', 'testing', 'saga-consumer-types.ts');
     const program = ts.createProgram([fixture], { ...config.options, noEmit: true });
@@ -34,7 +34,7 @@ describe('типы контекста саги у потребителя', () =>
             } `;
       return `${where}${ts.flattenDiagnosticMessageText(diagnostic.messageText, ' ')}`;
     });
-    // Выборка не выродилась: проба на месте и в программе.
+    // The sample did not degenerate: the probe is in place and in the program.
     expect(program.getSourceFile(fixture)?.statements.length ?? 0).toBeGreaterThan(10);
     expect(diagnostics).toEqual([]);
   }, 60_000);

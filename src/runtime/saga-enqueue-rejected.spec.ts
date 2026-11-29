@@ -1,14 +1,14 @@
 import { sagaEnqueueRejected } from './saga-enqueue-rejected';
 
-/** Отказ базы так, как его отдаёт outbox: `OutboxDatabaseError` с SQLSTATE (или без) и причиной. */
+/** A database failure as the outbox returns it: `OutboxDatabaseError` with an SQLSTATE (or without one) and a cause. */
 const outboxDatabaseError = (code: string | undefined): Error =>
-  Object.assign(new Error('отказ базы', { cause: Object.assign(new Error('сервер'), { code }) }), {
+  Object.assign(new Error('database failure', { cause: Object.assign(new Error('server'), { code }) }), {
     name: 'OutboxDatabaseError',
     operation: 'enqueue',
     code,
   });
 
-/** Обёртка drizzle над отказом драйвера: SQL и параметры, причина — в cause. */
+/** A drizzle wrapper over a driver failure: SQL and parameters, the cause in cause. */
 const drizzleWrapped = (code: string): Error =>
   Object.assign(new Error('Failed query: insert …'), {
     query: 'insert …',
@@ -16,46 +16,46 @@ const drizzleWrapped = (code: string): Error =>
     cause: Object.assign(new Error('value too long'), { code }),
   });
 
-describe('sagaEnqueueRejected: какой отказ записи команды — детерминированный', () => {
+describe('sagaEnqueueRejected: which command write failure is deterministic', () => {
   it.each([
     [
-      'проверка события outbox (TypeError: не JSON, NUL, заголовки)',
-      new TypeError('outbox: payload содержит NUL'),
+      'an outbox event check (TypeError: not JSON, NUL, headers)',
+      new TypeError('outbox: payload contains NUL'),
       true,
     ],
     [
-      'проверка события outbox (RangeError: maxPayloadBytes, headers без опции)',
-      new RangeError('outbox: payload 1100299 байт больше потолка maxPayloadBytes 1048576'),
+      'an outbox event check (RangeError: maxPayloadBytes, headers without the option)',
+      new RangeError('outbox: payload of 1100299 bytes is above the maxPayloadBytes ceiling 1048576'),
       true,
     ],
     [
-      'проверка enqueue outbox (RangeError: заголовки без опции)',
-      new RangeError('outbox.enqueue: заголовки события без опции headers'),
+      'an outbox enqueue check (RangeError: headers without the option)',
+      new RangeError('outbox.enqueue: event headers without the headers option'),
       true,
     ],
-    // Голый TypeError без признаков базы — сокет своей обёртки над outbox или
-    // ошибка кода: не проверка события, повторит доставка.
+    // A bare TypeError without database signs is a socket of an own wrapper over the outbox or
+    // a code error: not an event check, the delivery will retry.
     [
-      'голый TypeError (сокет своей обёртки)',
+      'a bare TypeError (a socket of an own wrapper)',
       new TypeError("Cannot read properties of null (reading 'write')"),
       false,
     ],
-    ['голый RangeError кода', new RangeError('Invalid array length'), false],
-    ['строка длиннее varchar(64) — 22001 у outbox', outboxDatabaseError('22001'), true],
-    ['данные не той формы на сервере — 22P02 под обёрткой drizzle', drizzleWrapped('22P02'), true],
-    ['непредставимый символ — 22P05', outboxDatabaseError('22P05'), true],
-    // Двойники: отказ базы или связи — повторит доставка.
-    ['сериализация — 40001', outboxDatabaseError('40001'), false],
-    ['блокировка — 55P03', outboxDatabaseError('55P03'), false],
-    ['обрыв соединения — 08006', drizzleWrapped('08006'), false],
-    ['NOT NULL — 23502 (не данные, а форма вызова)', outboxDatabaseError('23502'), false],
-    ['отказ базы без SQLSTATE (обрыв)', outboxDatabaseError(undefined), false],
+    ['a bare code RangeError', new RangeError('Invalid array length'), false],
+    ['a string longer than varchar(64): 22001 from the outbox', outboxDatabaseError('22001'), true],
+    ['data of the wrong shape on the server: 22P02 under the drizzle wrapper', drizzleWrapped('22P02'), true],
+    ['an unrepresentable character: 22P05', outboxDatabaseError('22P05'), true],
+    // Counterparts: a database or connection failure: the delivery will retry.
+    ['serialization: 40001', outboxDatabaseError('40001'), false],
+    ['a lock: 55P03', outboxDatabaseError('55P03'), false],
+    ['a connection break: 08006', drizzleWrapped('08006'), false],
+    ['NOT NULL: 23502 (not data, but the call shape)', outboxDatabaseError('23502'), false],
+    ['a database failure without SQLSTATE (a break)', outboxDatabaseError(undefined), false],
     [
-      'сокет: ECONNRESET',
+      'a socket: ECONNRESET',
       Object.assign(new TypeError('read ECONNRESET'), { errno: -54, code: 'ECONNRESET' }),
       false,
     ],
-    ['прочая ошибка кода', new Error('что-то иное'), false],
+    ['another code error', new Error('something else'), false],
   ])('%s → %s', (_name, error, expected) => {
     expect(sagaEnqueueRejected(error)).toBe(expected);
   });

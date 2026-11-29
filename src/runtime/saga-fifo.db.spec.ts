@@ -31,18 +31,18 @@ import {
 } from '../testing/saga-test-database';
 
 /**
- * outbox `ordering: aggregate`: команда участнику, который лежит (повторы
- * релея до DEAD — сутки), не держит ни команды самой саги — компенсации после
- * таймера и после отмены, — ни команды ДРУГИМ участникам того же экземпляра.
- * Между собой команды одного шага (одному участнику) идут по порядку: возврат
- * не обгоняет списание.
+ * outbox `ordering: aggregate`: a command to a participant that is down (relay retries
+ * until DEAD, a day) holds up neither the commands of the saga itself (compensations after
+ * a timer and after a cancellation) nor the commands to OTHER participants of the same instance.
+ * Among themselves the commands of one step (to one participant) go in order: a refund
+ * does not overtake a charge.
  */
 describeDb.each([
-  ['захват по created_at', undefined],
-  // Справедливый захват (по кругу между aggregate_type) не вправе ломать порядок внутри агрегата.
-  ['справедливый захват по aggregate_type', OUTBOX_FAIRNESS.aggregateType],
+  ['claiming by created_at', undefined],
+  // Fair claiming (round-robin between aggregate_type values) has no right to break the order inside an aggregate.
+  ['fair claiming by aggregate_type', OUTBOX_FAIRNESS.aggregateType],
 ] as ReadonlyArray<readonly [string, OutboxFairness | undefined]>)(
-  'SagaOrchestrator: FIFO по агрегату и команды участникам (%s)',
+  'SagaOrchestrator: FIFO per aggregate and commands to participants (%s)',
   (_label, fairness) => {
     const fifo = { ordering: OUTBOX_ORDERING.aggregate, ...(fairness === undefined ? {} : { fairness }) };
     let database: TestDatabase;
@@ -62,7 +62,7 @@ describeDb.each([
       clock = { now: new Date(START) };
     });
 
-    /** reserve (локальный, с компенсацией) → charge (удалённый, без повторов). */
+    /** reserve (local, with a compensation) → charge (remote, without retries). */
     const saga = (name: string, timeoutMs: number, refund: boolean) =>
       defineSaga<{ orderId: string }>(name, { version: 1 })
         .step('reserve', {
@@ -79,12 +79,12 @@ describeDb.each([
         })
         .build();
 
-    /** Участник лежит: каждая доставка — отказ (релей повторяет с паузой 1–5 с). */
+    /** The participant is down: every delivery fails (the relay retries with a 1-5 s pause). */
     const down: OutboxDeliveryPort = async () => {
-      throw new Error('billing лежит');
+      throw new Error('billing is down');
     };
 
-    /** Секунда за секундой: что созрело — доставляется. */
+    /** Second by second: whatever is due gets delivered. */
     const seconds = async (replica: SagaReplica, count: number): Promise<void> => {
       for (let second = 0; second < count; second += 1) {
         for (let pass = 0; pass < 4; pass += 1) {
@@ -94,7 +94,7 @@ describeDb.each([
       }
     };
 
-    it('режим захвата набора действительно тот, что назван (иначе вариант ничего не проверял бы)', () => {
+    it('the claiming mode of the suite really is the one named (otherwise the variant would check nothing)', () => {
       const replica = createReplica({ pool: database.pool, clock, definitions: [], ...fifo });
       expect({ ordering: replica.outbox.config.ordering, fairness: replica.outbox.config.fairness }).toEqual({
         ordering: OUTBOX_ORDERING.aggregate,
@@ -102,7 +102,7 @@ describeDb.each([
       });
     });
 
-    it('таймер ответа лежащему участнику: компенсации — сразу после таймера, а не после DEAD команды участника', async () => {
+    it('a reply timer for a participant that is down: compensations right after the timer, not after the DEAD of the participant command', async () => {
       const definition = saga('fifo-timer', 2_000, false);
       const replica = createReplica({
         pool: database.pool,
@@ -124,15 +124,15 @@ describeDb.each([
       expect({
         status: shown?.instance.status,
         effects: await effectsOf(database.pool, 'f-timer'),
-        // Компенсация — в ту же «секунду», что таймер: команда саги не стоит за
-        // командой участника, которую релей всё ещё повторяет.
+        // The compensation is in the same "second" as the timer: the saga command does not wait behind
+        // the participant command that the relay is still retrying.
         delayMs: (compensated ?? Number.NaN) - (timedOut ?? Number.NaN),
       }).toEqual({
         status: SAGA_STATUS.compensated,
         effects: ['reserve:execute', 'reserve:compensate'],
         delayMs: 0,
       });
-      // Выборка не выродилась: команда участнику всё это время на повторах.
+      // The sample did not degenerate: the command to the participant is on retries all this time.
       const { rows } = await database.pool.query<{ status: string; attempts: number }>(
         `SELECT status, attempts FROM ${TEST_TABLES.outbox} WHERE event_type = 'billing.charge'`,
       );
@@ -141,7 +141,7 @@ describeDb.each([
       ]);
     });
 
-    it('cancel при лежащем участнике: компенсации сразу, без сдвига часов', async () => {
+    it('cancel with a participant that is down: compensations at once, without moving the clock', async () => {
       const definition = saga('fifo-cancel', 3_600_000, false);
       const replica = createReplica({
         pool: database.pool,
@@ -155,7 +155,9 @@ describeDb.each([
         await replica.relay.runOnce();
       }
       expect(await journalOf(replica, 'f-cancel')).toContain('step-dispatched:charge');
-      await replica.transaction((tx) => replica.orchestrator.cancel(tx, 'f-cancel', 'клиент передумал'));
+      await replica.transaction((tx) =>
+        replica.orchestrator.cancel(tx, 'f-cancel', 'the customer changed their mind'),
+      );
       for (let pass = 0; pass < 5; pass += 1) {
         await replica.relay.runOnce();
       }
@@ -166,7 +168,7 @@ describeDb.each([
       }).toEqual({ status: SAGA_STATUS.compensated, effects: ['reserve:execute', 'reserve:compensate'] });
     });
 
-    it('команды участникам одного экземпляра — по порядку: возврат после отмены не обгоняет ждущее списание', async () => {
+    it('commands to the participants of one instance go in order: a refund after a cancellation does not overtake a waiting charge', async () => {
       const definition = saga('fifo-order', 3_600_000, true);
       const phases: string[] = [];
       let failures = 3;
@@ -174,7 +176,7 @@ describeDb.each([
         const { meta } = parseSagaCommand(delivery.payload);
         if (meta.phase === 'execute' && failures > 0) {
           failures -= 1;
-          throw new Error('billing лежит');
+          throw new Error('billing is down');
         }
         phases.push(meta.phase);
       };
@@ -192,15 +194,17 @@ describeDb.each([
       for (let pass = 0; pass < 5; pass += 1) {
         await replica.relay.runOnce();
       }
-      await replica.transaction((tx) => replica.orchestrator.cancel(tx, 'f-order', 'клиент передумал'));
+      await replica.transaction((tx) =>
+        replica.orchestrator.cancel(tx, 'f-order', 'the customer changed their mind'),
+      );
       await seconds(replica, 30);
 
       expect({ phases, failures }).toEqual({ phases: ['execute', 'compensate'], failures: 0 });
     });
 
-    it('списание ушло с реплики, чьи часы впереди на 5 мин, ещё не доставлено: возврат с реплики с верными часами не обгоняет его', async () => {
-      // FIFO outbox упорядочивает агрегат по (created_at, id): возврат, записанный
-      // по отстающим часам раньше списания, встал бы в очереди перед ним.
+    it('a charge sent from a replica whose clock is 5 min ahead is not delivered yet: a refund from a replica with a correct clock does not overtake it', async () => {
+      // The outbox FIFO orders an aggregate by (created_at, id): a refund written
+      // by a lagging clock earlier than the charge would get ahead of it in the queue.
       const definition = saga('fifo-skew', 3_600_000, true);
       const phases: string[] = [];
       let failures = 3;
@@ -208,7 +212,7 @@ describeDb.each([
         const { meta } = parseSagaCommand(delivery.payload);
         if (meta.phase === 'execute' && failures > 0) {
           failures -= 1;
-          throw new Error('billing лежит');
+          throw new Error('billing is down');
         }
         phases.push(meta.phase);
       };
@@ -232,12 +236,14 @@ describeDb.each([
         participants,
       });
       await slow.start(definition, 'f-skew', { orderId: '1' });
-      // reserve — верная реплика; команду списания пишет реплика с часами впереди.
+      // reserve is the correct replica; the charge command is written by the replica with its clock ahead.
       await slow.relay.runOnce();
       await fast.relay.runOnce();
       expect(await journalOf(slow, 'f-skew')).toContain('step-dispatched:charge');
-      await slow.transaction((tx) => slow.orchestrator.cancel(tx, 'f-skew', 'клиент передумал'));
-      // Дальше доставляет только верная реплика: её часы идут до +10 мин.
+      await slow.transaction((tx) =>
+        slow.orchestrator.cancel(tx, 'f-skew', 'the customer changed their mind'),
+      );
+      // From here only the correct replica delivers: its clock goes up to +10 min.
       for (let step = 0; step < 40; step += 1) {
         for (let pass = 0; pass < 4; pass += 1) {
           await slow.relay.runOnce();
@@ -245,7 +251,7 @@ describeDb.each([
         clock.now = new Date(clock.now.getTime() + 15_000);
       }
 
-      // Участник не отвечает: экземпляр ждёт ответа на возврат (compensating).
+      // The participant does not reply: the instance waits for the reply to the refund (compensating).
       expect({ phases, failures, status: (await instanceOf(slow, 'f-skew')).status }).toEqual({
         phases: ['execute', 'compensate'],
         failures: 0,
@@ -253,7 +259,7 @@ describeDb.each([
       });
     });
 
-    it('списание и возврат записаны в одну миллисекунду (неподвижные часы): возврат встаёт строго после — порядок не решает id', async () => {
+    it('a charge and a refund written in the same millisecond (a frozen clock): the refund goes strictly after, the id does not decide the order', async () => {
       const definition = saga('fifo-same-ms', 3_600_000, true);
       const replica = createReplica({
         pool: database.pool,
@@ -269,7 +275,9 @@ describeDb.each([
       for (let pass = 0; pass < 5; pass += 1) {
         await replica.relay.runOnce();
       }
-      await replica.transaction((tx) => replica.orchestrator.cancel(tx, 'f-same', 'клиент передумал'));
+      await replica.transaction((tx) =>
+        replica.orchestrator.cancel(tx, 'f-same', 'the customer changed their mind'),
+      );
       for (let pass = 0; pass < 5; pass += 1) {
         await replica.relay.runOnce();
       }
@@ -279,14 +287,14 @@ describeDb.each([
         ORDER BY created_at, id`,
         [START.getTime()],
       );
-      // Часы не двигались: списание — в START, возврат — на миллисекунду позже.
+      // The clock did not move: the charge is at START, the refund a millisecond later.
       expect(rows).toEqual([
         { event_type: 'billing.charge', created_ms: 0 },
         { event_type: 'billing.refund', created_ms: 1 },
       ]);
     });
 
-    it('два участника: лежащий B (шаг без компенсации) не держит компенсацию у ЖИВОГО A — сага compensated сразу после таймера B', async () => {
+    it('two participants: B being down (a step without a compensation) does not hold up the compensation at a LIVE A: the saga is compensated right after the timer of B', async () => {
       const definition = defineSaga<{ orderId: string }>('fifo-two', { version: 1 })
         .remoteStep<{ reservationId: string }>('reserve', {
           command: ({ stepKey }) => ({ eventType: 'inventory.reserve', payload: { stepKey } }),
@@ -298,7 +306,7 @@ describeDb.each([
           retry: { maxAttempts: 1 },
           compensationRetry: { maxAttempts: 3, backoffMs: 1_000, maxBackoffMs: 2_000 },
         })
-        // «Известить»: компенсации нет, участник лежит.
+        // "Notify": there is no compensation, the participant is down.
         .remoteStep('notify', {
           command: ({ stepKey }) => ({ eventType: 'mailer.notify', payload: { stepKey } }),
           timeoutMs: 2_000,
@@ -338,7 +346,7 @@ describeDb.each([
         status: shown?.instance.status,
         inventory,
         compensationFailures: at('compensation-failed', 'reserve').length,
-        // Компенсация A — в ту же «секунду», что таймер B.
+        // The compensation of A is in the same "second" as the timer of B.
         delayMs:
           (at('step-compensated', 'reserve')[0] ?? Number.NaN) -
           (at('step-timed-out', 'notify')[0] ?? Number.NaN),
@@ -348,8 +356,8 @@ describeDb.each([
         compensationFailures: 0,
         delayMs: 0,
       });
-      // Выборка не выродилась: команда лежащему B всё это время на повторах, в
-      // своём агрегате — не в агрегате команд A.
+      // The sample did not degenerate: the command to B, which is down, is on retries all this time, in
+      // its own aggregate, not in the aggregate of the commands of A.
       const { rows } = await database.pool.query<{
         event_type: string;
         aggregate_type: string;
@@ -366,7 +374,7 @@ describeDb.each([
       ]);
     });
 
-    it('свой aggregateType «saga» у команды участнику — окончательный отказ шага (держал бы команды самой саги)', async () => {
+    it('an own aggregateType "saga" of a command to a participant: a final step refusal (it would hold up the saga own commands)', async () => {
       const definition = defineSaga<{ orderId: string }>('fifo-own-saga', { version: 1 })
         .step('reserve', {
           execute: async (args) => {
@@ -393,7 +401,7 @@ describeDb.each([
       });
     });
 
-    it('двойник: свой aggregateType участника (не «saga») — принят, команда в нём', async () => {
+    it('counterpart: an own participant aggregateType (not "saga") is accepted, the command is in it', async () => {
       const billing = newBillingScript();
       const definition = defineSaga<{ orderId: string }>('fifo-own-type', { version: 1 })
         .remoteStep('charge', {
@@ -419,7 +427,7 @@ describeDb.each([
       });
     });
 
-    it('агрегат каждого вида сообщения саги: команда, отложенная команда, таймер, команда участнику, ответ', async () => {
+    it('the aggregate of every kind of saga message: a command, a deferred command, a timer, a command to a participant, a reply', async () => {
       const billing = newBillingScript();
       billing.execute.push('fail');
       const definition = defineSaga<{ orderId: string }>('fifo-kinds', { version: 1 })

@@ -6,31 +6,31 @@ import { sagaJsonHasNul } from './saga-json-has-nul';
 import { sagaValueText } from './saga-value-text';
 
 /**
- * Выход шага → объект для контекста: ничего (`undefined`/`null`) — пустой
- * объект; объект — через JSON (то, что увидит следующий шаг после чтения из
- * базы, — ровно то же, что видит этот переход). Что ПОСЛЕ JSON не объект —
- * массив, примитив, а также объект с `toJSON()`, отдающим не объект (`Date`
- * становится строкой, и та разложилась бы в контексте на ключи «0»…«23»), —
- * и BigInt, NUL и непарный суррогат в строке (jsonb их не хранит), и Map, Set, Error где угодно
- * внутри (JSON молча превращает их в `{}`) — отказ шага без повторов.
+ * A step output → an object for the context: nothing (`undefined`/`null`) gives an empty
+ * object; an object goes through JSON (what the next step sees after reading from the
+ * database is exactly what this transition sees). What is not an object AFTER JSON
+ * (an array, a primitive, and an object with `toJSON()` returning a non-object: a `Date`
+ * becomes a string, and that would spread into the keys "0"…"23" in the context),
+ * and a BigInt, NUL and a lone surrogate in a string (jsonb does not store them), and Map, Set, Error anywhere
+ * inside (JSON silently turns them into `{}`) is a step failure without retries.
  */
 export const sagaOutput = (what: string, output: unknown): SagaContext => {
   if (output === undefined || output === null) {
     return {};
   }
   if (typeof output !== 'object' || Array.isArray(output)) {
-    throw new SagaPayloadError(`${what}: выход шага — объект или ничего, получено ${typeof output}`);
+    throw new SagaPayloadError(`${what}: the step output must be an object or nothing, got ${typeof output}`);
   }
   let text: string | undefined;
   try {
     text = JSON.stringify(output, (key, value: unknown) => {
-      // Контейнеры и объекты, чьё содержимое JSON теряет МОЛЧА: Map и Set
-      // становятся `{}`, у Error пропадают сообщение и стек (поля
-      // неперечислимые). Следующий шаг получил бы пустой объект без отказа.
+      // Containers and objects whose contents JSON loses SILENTLY: Map and Set
+      // become `{}`, Error loses its message and stack (the fields are
+      // non-enumerable). The next step would get an empty object without a failure.
       const tag = typeof value === 'object' && value !== null ? Object.prototype.toString.call(value) : '';
       if (SAGA_LOSSY_TAGS.includes(tag) || ArrayBuffer.isView(value)) {
         throw new SagaPayloadError(
-          `${what}: ${key === '' ? 'выход шага' : `поле ${key}`} — ${tag.slice(8, -1)}, JSON теряет его содержимое; переведите в объект или массив`,
+          `${what}: ${key === '' ? 'the step output' : `field ${key}`} has type ${tag.slice(8, -1)}, JSON loses its contents; convert it to an object or an array`,
         );
       }
       return value;
@@ -39,24 +39,28 @@ export const sagaOutput = (what: string, output: unknown): SagaContext => {
     if (error instanceof SagaPayloadError) {
       throw error;
     }
-    throw new SagaPayloadError(`${what}: выход шага не сериализуется в JSON (${sagaValueText(error)})`);
+    throw new SagaPayloadError(
+      `${what}: the step output does not serialize to JSON (${sagaValueText(error)})`,
+    );
   }
   if (text === undefined) {
-    // `toJSON()`, вернувший undefined: иначе — TypeError ниже вместо отказа шага.
-    throw new SagaPayloadError(`${what}: выход шага не представим в JSON (toJSON вернул undefined)`);
+    // `toJSON()` that returned undefined: otherwise a TypeError below instead of a step failure.
+    throw new SagaPayloadError(
+      `${what}: the step output cannot be represented in JSON (toJSON returned undefined)`,
+    );
   }
   if (sagaJsonHasNul(text)) {
-    throw new SagaPayloadError(`${what}: NUL в строке выхода — jsonb его не хранит`);
+    throw new SagaPayloadError(`${what}: NUL in an output string; jsonb does not store it`);
   }
   if (sagaJsonHasLoneSurrogate(text)) {
     throw new SagaPayloadError(
-      `${what}: непарная половина суррогатной пары в строке выхода (обрезка посреди эмодзи?) — jsonb её не хранит`,
+      `${what}: a lone half of a surrogate pair in an output string (truncated in the middle of an emoji?); jsonb does not store it`,
     );
   }
   const parsed: unknown = JSON.parse(text);
   if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
     throw new SagaPayloadError(
-      `${what}: выход шага в JSON — не объект (${Array.isArray(parsed) ? 'массив' : typeof parsed}; toJSON?)`,
+      `${what}: the step output in JSON is not an object (${Array.isArray(parsed) ? 'an array' : typeof parsed}; toJSON?)`,
     );
   }
   return parsed as SagaContext;

@@ -19,20 +19,20 @@ import { sagaAggregateAheadMs } from './saga-aggregate-ahead-ms';
 const MINUTE = 60_000;
 
 /**
- * Порядок команд участнику при расхождении часов (`sagaAggregateAheadMs`) — на
- * ОБЕИХ формах outbox: со временем с зоной и без зоны (`naiveLocal`, стенное
- * время зоны процесса). Зона сессии отличается от зоны процесса: разность,
- * посчитанная в зоне сессии, ушла бы на разницу зон (часы), и возврат обогнал
- * бы списание.
+ * The order of commands to a participant with clock skew (`sagaAggregateAheadMs`), on
+ * BOTH outbox shapes: with time with a zone and without a zone (`naiveLocal`, the wall
+ * time of the process zone). The session zone differs from the process zone: a difference
+ * computed in the session zone would be off by the zone difference (hours), and a refund would overtake
+ * a charge.
  */
 describeDb.each([
-  ['время с зоной', TEST_TABLES.outbox],
-  ['время без зоны (naiveLocal)', TEST_TABLES.naiveOutbox],
-])('outbox %s: опережение агрегата и порядок команд участнику', (_label, outboxTable) => {
+  ['time with a zone', TEST_TABLES.outbox],
+  ['time without a zone (naiveLocal)', TEST_TABLES.naiveOutbox],
+])('outbox %s: the aggregate lead and the order of commands to a participant', (_label, outboxTable) => {
   let database: TestDatabase;
   let pool: Pool;
   let clock: TestClock;
-  // Зона сессии — заведомо не зона процесса (в jest зону процесса не сменить).
+  // The session zone is certainly not the process zone (the process zone cannot be changed in jest).
   const sessionZone = new Date(START).getTimezoneOffset() === 300 ? 'Asia/Tokyo' : 'America/New_York';
 
   beforeAll(async () => {
@@ -40,7 +40,7 @@ describeDb.each([
     await createSagaSchema(database.pool);
     const { rows } = await database.pool.query<{ name: string }>('SELECT current_database() AS name');
     await database.pool.query(`ALTER DATABASE "${rows[0]?.name}" SET TimeZone = '${sessionZone}'`);
-    // Новый пул — новые сессии: зона базы применяется при подключении.
+    // A new pool means new sessions: the database zone is applied on connect.
     pool = database.newPool();
   });
 
@@ -53,18 +53,18 @@ describeDb.each([
     clock = { now: new Date(START) };
   });
 
-  it('зоны процесса и сессии в наборе действительно разные (иначе проверка ничего не доказала бы)', async () => {
+  it('the process and session zones in the suite really differ (otherwise the check would prove nothing)', async () => {
     const { rows } = await pool.query<{ zone: string; offset: number }>(
       `SELECT current_setting('TimeZone') AS zone,
               (EXTRACT(EPOCH FROM ($1::timestamptz AT TIME ZONE 'UTC') - ($1::timestamptz AT TIME ZONE current_setting('TimeZone'))) / 60)::int AS offset`,
       [START],
     );
-    // Под пулером зона базы до уже открытых серверных соединений не доходит:
-    // важна не она, а то, что зона сессии — не зона процесса.
+    // Behind a pooler the database zone does not reach already open server connections:
+    // what matters is not it, but that the session zone is not the process zone.
     expect(rows[0]?.offset).not.toBe(new Date(START).getTimezoneOffset());
   });
 
-  it('sagaAggregateAheadMs: ждущее событие записано на 5 мин позже своих часов — ровно 300000 мс', async () => {
+  it('sagaAggregateAheadMs: a waiting event written 5 min later than our own clock: exactly 300000 ms', async () => {
     const replica = createReplica({ pool, clock, definitions: [], outboxTable });
     const ahead = new Date(START.getTime() + 5 * MINUTE);
     await replica.transaction((tx) =>
@@ -82,7 +82,7 @@ describeDb.each([
         { type: 'billing', id: 'a-1' },
         START,
       ),
-      // Двойник: чужой агрегат — ждущих нет.
+      // The counterpart: a foreign aggregate: no waiting ones.
       other: await sagaAggregateAheadMs(
         db,
         { table: outboxTable, schema: null },
@@ -93,7 +93,7 @@ describeDb.each([
     await replica.relay.stop({ deadlineMs: 1_000 });
   });
 
-  it('списание с реплики, чьи часы впереди на 5 мин: возврат с верными часами встаёт ПОСЛЕ него', async () => {
+  it('a charge from a replica whose clock is 5 min ahead: a refund with a correct clock goes AFTER it', async () => {
     const definition = defineSaga<{ orderId: string }>('naive-skew', { version: 1 })
       .remoteStep('charge', {
         command: ({ stepKey }) => ({ eventType: 'billing.charge', payload: { stepKey } }),
@@ -108,7 +108,7 @@ describeDb.each([
       const { meta } = parseSagaCommand(delivery.payload);
       if (meta.phase === 'execute' && failures > 0) {
         failures -= 1;
-        throw new Error('участник лежит');
+        throw new Error('the participant is down');
       }
       phases.push(meta.phase);
     };
@@ -133,10 +133,10 @@ describeDb.each([
       outboxTable,
     });
     await slow.start(definition, 'n-skew', { orderId: '1' });
-    // Команду списания пишет реплика с часами впереди.
+    // The charge command is written by the replica with its clock ahead.
     await fast.relay.runOnce();
     expect(await journalOf(slow, 'n-skew')).toContain('step-dispatched:charge');
-    await slow.transaction((tx) => slow.orchestrator.cancel(tx, 'n-skew', 'клиент передумал'));
+    await slow.transaction((tx) => slow.orchestrator.cancel(tx, 'n-skew', 'the customer changed their mind'));
     for (let step = 0; step < 40; step += 1) {
       for (let pass = 0; pass < 4; pass += 1) {
         await slow.relay.runOnce();
@@ -147,7 +147,7 @@ describeDb.each([
       `SELECT event_type, (EXTRACT(EPOCH FROM (created_at - min(created_at) OVER ())) * 1000)::float8 AS ahead_ms
          FROM ${outboxTable} WHERE event_type IN ('billing.charge', 'billing.refund') ORDER BY created_at, id`,
     );
-    // Возврат записан строго позже списания (на 1 мс), хотя свои часы реплики были на 5 мин позади.
+    // The refund is written strictly later than the charge (by 1 ms), although the replica's own clock was 5 min behind.
     expect(rows).toEqual([
       { event_type: 'billing.charge', ahead_ms: 0 },
       { event_type: 'billing.refund', ahead_ms: 1 },

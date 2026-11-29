@@ -29,8 +29,8 @@ import { SagaAdmin } from './saga-admin';
 
 const MINUTE = 60_000;
 
-/** Срезы для метрик, отчёт о застрявших и CLI ручного разбора — на настоящей базе. */
-describeDb('SagaAdmin и CLI saga-stuck', () => {
+/** Snapshots for metrics, the stuck report and the manual repair CLI, on a real database. */
+describeDb('SagaAdmin and the saga-stuck CLI', () => {
   let database: TestDatabase;
   let clock: TestClock;
   let script: FailureScript;
@@ -54,7 +54,7 @@ describeDb('SagaAdmin и CLI saga-stuck', () => {
     replica = createReplica({ pool: database.pool, clock, definitions: [definition] });
   });
 
-  /** Застрявший экземпляр: charge отказал окончательно, компенсация reserve отказывает всегда. */
+  /** A stuck instance: charge refused finally, the reserve compensation always fails. */
   const stuck = async (id: string): Promise<void> => {
     script.execute.set('charge', 'reject');
     script.compensate.set('reserve', 'always');
@@ -64,7 +64,7 @@ describeDb('SagaAdmin и CLI saga-stuck', () => {
     script.compensate.clear();
   };
 
-  it('stats: активные, застрявшие, начато и завершено с момента, возраст старейшего активного', async () => {
+  it('stats: active, stuck, started and finished since a moment, the age of the oldest active one', async () => {
     await replica.start(definition, 'old-done', { orderId: '0' });
     await pump(clock, [replica]);
     clock.now = new Date(START.getTime() + 10 * MINUTE);
@@ -98,10 +98,10 @@ describeDb('SagaAdmin и CLI saga-stuck', () => {
     expect(
       (await replica.admin.list({ status: SAGA_STATUS.completed })).map((item) => item.id).sort(),
     ).toEqual(['done-1', 'old-done']);
-    expect((await replica.admin.list({ saga: 'нет такой' })).length).toBe(0);
+    expect((await replica.admin.list({ saga: 'no such saga' })).length).toBe(0);
   });
 
-  it('prune: удаляет только завершённые старше срока, журнал — вместе с экземпляром', async () => {
+  it('prune: deletes only finished ones older than the cutoff, the journal together with the instance', async () => {
     await replica.start(definition, 'p-old', { orderId: '1' });
     await pump(clock, [replica]);
     clock.now = new Date(clock.now.getTime() + 60 * MINUTE);
@@ -121,7 +121,7 @@ describeDb('SagaAdmin и CLI saga-stuck', () => {
     expect(journal.rows[0]?.n).toBe(0);
   });
 
-  it('prune: потолок пачки — на все завершённые статусы вместе; остаток уходит следующим вызовом', async () => {
+  it('prune: the batch ceiling covers all finished statuses together; the rest goes to the next call', async () => {
     await replica.start(definition, 'z-done', { orderId: '1' });
     await pump(clock, [replica]);
     script.execute.set('reserve', 'reject');
@@ -130,20 +130,20 @@ describeDb('SagaAdmin и CLI saga-stuck', () => {
     await pump(clock, [replica]);
     script.execute.clear();
     await stuck('z-res');
-    await replica.admin.resolve('z-res', 'разобран');
+    await replica.admin.resolve('z-res', 'resolved');
     clock.now = new Date(clock.now.getTime() + 60 * MINUTE);
 
-    // 1 completed + 2 compensated + 1 resolved, пачка 2: второй статус получает
-    // ОСТАТОК пачки (1), а не всю пачку — иначе вызов удалил бы 3.
+    // 1 completed + 2 compensated + 1 resolved, a batch of 2: the second status gets
+    // the REST of the batch (1), not the whole batch: otherwise the call would delete 3.
     expect(await replica.admin.prune(clock.now, 2)).toBe(2);
     expect(await replica.admin.prune(clock.now, 2)).toBe(2);
     expect(await replica.admin.prune(clock.now, 2)).toBe(0);
   });
 
-  it('stats считает разобранные вручную (resolved) за окно; две параллельные очистки не мешают друг другу', async () => {
+  it('stats counts those resolved by hand (resolved) in the window; two parallel prunes do not interfere', async () => {
     const since = clock.now;
     await stuck('r-1');
-    await replica.admin.resolve('r-1', 'возврат проведён вручную');
+    await replica.admin.resolve('r-1', 'refund made by hand');
     expect((await replica.admin.stats(since))[0]?.resolved).toBe(1);
 
     for (const id of ['q-1', 'q-2', 'q-3', 'q-4']) {
@@ -155,10 +155,10 @@ describeDb('SagaAdmin и CLI saga-stuck', () => {
     expect(counts[0] + counts[1] + (await replica.admin.prune(clock.now))).toBe(5);
   });
 
-  it('stalledReport и повтор замёрзшего: активный, не двигавшийся дольше порога, виден и повторяется только явно', async () => {
-    // Доставка, ушедшая в DEAD на отказе инфраструктуры, оставляет экземпляр
-    // running навсегда: в stuckReport его нет. Здесь «замерзание» — команда,
-    // которую никто не доставил.
+  it('stalledReport and a retry of a stalled one: an active one that has not moved longer than the threshold is visible and retried only explicitly', async () => {
+    // A delivery that went DEAD on an infrastructure failure leaves the instance
+    // running forever: it is not in stuckReport. Here the "freezing" is a command
+    // that nobody delivered.
     await replica.start(definition, 'frozen', { orderId: 'f' });
     const started = clock.now;
     clock.now = new Date(started.getTime() + 5 * MINUTE);
@@ -173,7 +173,7 @@ describeDb('SagaAdmin и CLI saga-stuck', () => {
       SagaStateError,
     );
 
-    await replica.admin.retry('frozen', 'доставка ушла в DEAD', { stalledForMs: 4 * MINUTE });
+    await replica.admin.retry('frozen', 'the delivery went DEAD', { stalledForMs: 4 * MINUTE });
     await pump(clock, [replica]);
 
     const shown = await replica.admin.show('frozen');
@@ -188,7 +188,7 @@ describeDb('SagaAdmin и CLI saga-stuck', () => {
     });
   });
 
-  it('retry с поправкой контекста: поля поверх прежних, ключи — в журнал; хуки ручных действий — после фиксации', async () => {
+  it('retry with a context patch: fields over the old ones, keys go to the journal; manual action hooks run after commit', async () => {
     const hooks: string[] = [];
     const admin = new SagaAdmin({
       db: replica.db,
@@ -207,19 +207,19 @@ describeDb('SagaAdmin и CLI saga-stuck', () => {
     await expect(admin.retry('p-patch', null, { contextPatch: { amount: 1n } as never })).rejects.toThrow();
     expect(hooks).toEqual([]);
 
-    await admin.retry('p-patch', 'сумма исправлена', { contextPatch: { orderId: 'исправлен' } });
+    await admin.retry('p-patch', 'amount corrected', { contextPatch: { orderId: 'corrected' } });
     const shown = await admin.show('p-patch');
     expect({
       orderId: shown?.instance.context.orderId,
       detail: shown?.journal.find((entry) => entry.event === 'manual-retry')?.detail,
-    }).toEqual({ orderId: 'исправлен', detail: 'сумма исправлена; контекст поправлен: orderId' });
+    }).toEqual({ orderId: 'corrected', detail: 'amount corrected; context patched: orderId' });
 
     await stuck('p-res');
-    await admin.resolve('p-res', 'вручную');
+    await admin.resolve('p-res', 'by hand');
     expect(hooks).toEqual(['retry:p-patch:true:false', 'resolve:p-res']);
   });
 
-  it('часы разбора позади записи (её сделала реплика с часами впереди): stuckForMs и возраст старейшего — 0, а не минус; двойник — верные часы', async () => {
+  it('the repair clock is behind the write (made by a replica with its clock ahead): stuckForMs and the oldest age are 0, not negative; counterpart: the correct clock', async () => {
     await stuck('skew-stuck');
     await replica.start(definition, 'skew-active', { orderId: 'a' });
     const behind = new Date(START.getTime() - 10 * MINUTE);
@@ -245,7 +245,7 @@ describeDb('SagaAdmin и CLI saga-stuck', () => {
     expect(after.getTime() - updated).toBeGreaterThan(0);
   });
 
-  it('retry без типа команды оркестратора — отказ до записи: экземпляр остаётся stuck, команд не прибавилось', async () => {
+  it('retry without the orchestrator command type: refused before the write: the instance stays stuck, no commands were added', async () => {
     await stuck('no-type');
     const before = await database.pool.query(`SELECT count(*)::int AS n FROM ${TEST_TABLES.outbox}`);
     const admin = new SagaAdmin({
@@ -256,7 +256,7 @@ describeDb('SagaAdmin и CLI saga-stuck', () => {
     });
 
     await expect(admin.retry('no-type')).rejects.toThrow(SagaConfigError);
-    // Без outbox — тоже отказ до записи: команде некуда писаться.
+    // Without an outbox, also refused before the write: the command has nowhere to go.
     const noOutbox = new SagaAdmin({
       db: replica.db,
       transaction: replica.transaction,
@@ -272,7 +272,7 @@ describeDb('SagaAdmin и CLI saga-stuck', () => {
     });
   });
 
-  it('stalledReport: завершённые и застрявшие, сколь угодно старые, — не замёрзшие; только активные', async () => {
+  it('stalledReport: finished and stuck ones, however old, are not stalled; only active ones', async () => {
     script.execute.set('notify', 'reject');
     await replica.start(definition, 'done', { orderId: 'd' });
     await pump(clock, [replica]);
@@ -287,8 +287,8 @@ describeDb('SagaAdmin и CLI saga-stuck', () => {
     expect((await replica.admin.stalledReport(MINUTE)).map((item) => item.id)).toEqual(['idle']);
   });
 
-  it('ждущий паузы повтора — не замёрзший до её срока (wake_at), после — замёрзший', async () => {
-    // reserve отказывает один раз: повтор через паузу (backoff 1000 мс с половиной случайной).
+  it('one waiting for a retry pause is not stalled until its due time (wake_at), after it is stalled', async () => {
+    // reserve fails once: a retry after a pause (backoff 1000 ms with half of it random).
     script.execute.set('reserve', 1);
     await replica.start(definition, 'pause', { orderId: 'p' });
     await replica.relay.runOnce();
@@ -304,11 +304,11 @@ describeDb('SagaAdmin и CLI saga-stuck', () => {
     expect((await replica.admin.stalledReport(MINUTE)).map((item) => item.id)).toEqual(['pause']);
   });
 
-  it('stalledReport — старейшие по ПОСЛЕДНЕМУ ДВИЖЕНИЮ первыми, а не по updated_at', async () => {
+  it('stalledReport: oldest by the LAST MOVE first, not by updated_at', async () => {
     await replica.start(definition, 'moved-early', { orderId: 'a' });
     clock.now = new Date(clock.now.getTime() + MINUTE);
     await replica.start(definition, 'moved-late', { orderId: 'b' });
-    // Сдвинулся раньше, но ждёт срока дольше: простаивает меньше.
+    // It moved earlier but waits for a later due time: it has been idle for less.
     await database.pool.query(`UPDATE ${TEST_TABLES.instances} SET wake_at = $1 WHERE id = 'moved-early'`, [
       new Date(clock.now.getTime() + 5 * MINUTE),
     ]);
@@ -325,32 +325,32 @@ describeDb('SagaAdmin и CLI saga-stuck', () => {
     ]);
   });
 
-  it('порог простоя дольше int4 мс (30 суток) — принимается API; сверх общего потолка — отказ', async () => {
+  it('an idle threshold longer than int4 ms (30 days) is accepted by the API; above the shared ceiling: refused', async () => {
     const days30 = 30 * 24 * 60 * MINUTE;
     await replica.start(definition, 'old', { orderId: 'o' });
     clock.now = new Date(clock.now.getTime() + days30 + MINUTE);
     expect((await replica.admin.stalledReport(days30)).map((item) => item.id)).toEqual(['old']);
-    await replica.admin.retry('old', 'месяц без движения', { stalledForMs: days30 });
+    await replica.admin.retry('old', 'a month without movement', { stalledForMs: days30 });
     expect((await instanceOf(replica, 'old')).generation).toBe(1);
     await expect(replica.admin.stalledReport(10 * 365 * 24 * 60 * MINUTE + 1)).rejects.toThrow(
       SagaConfigError,
     );
   });
 
-  it('resolve живого running без stalledForMs (и с порогом больше простоя) — отказ, экземпляр не тронут; с порогом — разобран', async () => {
+  it('resolve of a live running one without stalledForMs (and with a threshold larger than the idle time): refused, the instance is untouched; with a threshold: resolved', async () => {
     await replica.start(definition, 'live', { orderId: 'l' });
     clock.now = new Date(clock.now.getTime() + 5 * MINUTE);
-    await expect(replica.admin.resolve('live', 'вручную')).rejects.toThrow(SagaStateError);
-    await expect(replica.admin.resolve('live', 'вручную', { stalledForMs: 6 * MINUTE })).rejects.toThrow(
+    await expect(replica.admin.resolve('live', 'by hand')).rejects.toThrow(SagaStateError);
+    await expect(replica.admin.resolve('live', 'by hand', { stalledForMs: 6 * MINUTE })).rejects.toThrow(
       SagaStateError,
     );
     expect((await instanceOf(replica, 'live')).status).toBe(SAGA_STATUS.running);
-    // Двойник: замёрзший дольше порога — разбирается.
-    await replica.admin.resolve('live', 'доставка в DEAD, разобрано', { stalledForMs: 4 * MINUTE });
+    // The counterpart: stalled longer than the threshold: it is resolved.
+    await replica.admin.resolve('live', 'delivery went DEAD, resolved', { stalledForMs: 4 * MINUTE });
     expect((await instanceOf(replica, 'live')).status).toBe(SAGA_STATUS.resolved);
   });
 
-  it('порог простоя 0 или меньше — отказ API у retry, resolve и stalledReport: иначе живой шаг запустился бы второй раз', async () => {
+  it('an idle threshold of 0 or less: refused by the API in retry, resolve and stalledReport: otherwise a live step would start a second time', async () => {
     await replica.start(definition, 'zero', { orderId: 'z' });
     for (const threshold of [0, -1]) {
       await expect(replica.admin.retry('zero', null, { stalledForMs: threshold })).rejects.toThrow(
@@ -366,12 +366,12 @@ describeDb('SagaAdmin и CLI saga-stuck', () => {
       status: SAGA_STATUS.running,
       generation: 0,
     });
-    // Двойник: порог 1 мс — допустимое значение (простой 2 мс больше порога).
+    // The counterpart: a threshold of 1 ms is an allowed value (an idle time of 2 ms exceeds the threshold).
     clock.now = new Date(clock.now.getTime() + 2);
     expect((await replica.admin.stalledReport(1)).map((item) => item.id)).toEqual(['zero']);
   });
 
-  it('retry с пустой или пробельной причиной — в журнале её нет, а не «отказ без описания»', async () => {
+  it('retry with an empty or blank reason: it is absent from the journal, not "a failure without a description"', async () => {
     await stuck('blank');
     await replica.admin.retry('blank', '   ');
     const shown = await replica.admin.show('blank');
@@ -423,7 +423,7 @@ describeDb('SagaAdmin и CLI saga-stuck', () => {
       await Promise.all(pools.map((pool) => pool.end().catch(() => undefined)));
     });
 
-    it('неверный вызов — код 2 и ни одного подключения', async () => {
+    it('a wrong call: code 2 and not a single connection', async () => {
       const cases: string[][] = [
         [],
         ['drop', ...TABLES],
@@ -431,25 +431,25 @@ describeDb('SagaAdmin и CLI saga-stuck', () => {
         ['show', ...TABLES],
         ['resolve', ...TABLES, '--id', 'x'],
         ['retry', ...TABLES, '--id', 'x'],
-        // Без типа команды: угаданный saga.command при своих eventTypes ушёл бы в DEAD.
+        // Without the command type: a guessed saga.command with custom eventTypes would go DEAD.
         ['retry', ...TABLES, '--outbox', TEST_TABLES.outbox, '--id', 'x', '--yes'],
         ['list', ...TABLES, '--limit', '0'],
         ['list', ...TABLES, '--stalled-ms', '0'],
-        // Целые — только цифрами: `1e3` и `0x10` Number() принял бы.
+        // Integers only in digits: Number() would accept `1e3` and `0x10`.
         ['list', ...TABLES, '--limit', '1e3'],
         ['list', ...TABLES, '--limit', '0x10'],
         ['list', ...TABLES, '--limit', '10001'],
         ['prune', ...TABLES, '--yes'],
         ['list', ...TABLES, '--unknown'],
-        // Поправка контекста: только у retry, одна из двух форм, JSON-объект с полями.
+        // A context patch: only for retry, one of two forms, a JSON object with fields.
         ['list', ...TABLES, '--context-patch', '{"a":1}'],
         ['retry', ...RETRY, '--context-patch', '{"a":1}', '--context-patch-file', '/x.json'],
         ['retry', ...RETRY, '--context-patch', '{"a":'],
         ['retry', ...RETRY, '--context-patch', '[1]'],
         ['retry', ...RETRY, '--context-patch', '{}'],
         ['retry', ...RETRY, '--context-patch', '{"a":"\\u0000"}'],
-        ['retry', ...RETRY, '--context-patch-file', '/нет/такого/файла.json'],
-        // Пустой id и неверные имена — до подключения, а не отказом базы с кодом 1.
+        ['retry', ...RETRY, '--context-patch-file', '/no/such/file.json'],
+        // An empty id and wrong names are refused before connecting, not by a database failure with code 1.
         ['show', ...TABLES, '--id', ''],
         ['list', '--instances', 'Bad-Name', '--journal', TEST_TABLES.journal],
         ['list', ...TABLES, '--schema', 'x y'],
@@ -464,14 +464,14 @@ describeDb('SagaAdmin и CLI saga-stuck', () => {
       expect(err).toHaveLength(cases.length + 1);
     });
 
-    it('list → show → retry без --yes ничего не меняет → retry --yes ставит компенсацию заново', async () => {
+    it('list → show → retry without --yes changes nothing → retry --yes queues the compensation again', async () => {
       await stuck('c-1');
 
       expect(await runSagaStuckCli(['list', ...TABLES], io())).toBe(0);
       expect(JSON.parse(out[0] ?? '{}')).toEqual(
         expect.objectContaining({ id: 'c-1', step: 'reserve', saga: 'order' }),
       );
-      expect(out.at(-1)).toBe('застрявших: 1');
+      expect(out.at(-1)).toBe('stuck: 1');
 
       out = [];
       expect(
@@ -489,7 +489,7 @@ describeDb('SagaAdmin и CLI saga-stuck', () => {
           io(),
         ),
       ).toBe(0);
-      expect(out.at(-1)).toBe('retry: ничего не изменено — добавьте --yes');
+      expect(out.at(-1)).toBe('retry: nothing changed; add --yes');
       expect((await instanceOf(replica, 'c-1')).status).toBe(SAGA_STATUS.stuck);
 
       expect(
@@ -504,7 +504,7 @@ describeDb('SagaAdmin и CLI saga-stuck', () => {
             '--id',
             'c-1',
             '--note',
-            'склад поднят',
+            'warehouse is back up',
             '--yes',
           ],
           io(),
@@ -518,11 +518,11 @@ describeDb('SagaAdmin и CLI saga-stuck', () => {
         retry: done?.journal.find((e) => e.event === 'manual-retry')?.detail,
       }).toEqual({
         status: SAGA_STATUS.compensated,
-        retry: 'склад поднят',
+        retry: 'warehouse is back up',
       });
     });
 
-    it('retry --context-patch: без --yes — только ключи поправки; с --yes — поля поверх прежних, ключи в журнале; из файла — то же', async () => {
+    it('retry --context-patch: without --yes only the patch keys; with --yes fields over the old ones, keys in the journal; from a file, the same', async () => {
       await stuck('c-patch');
       await stuck('c-file');
       const retry = (id: string, ...rest: string[]): string[] => [
@@ -538,30 +538,30 @@ describeDb('SagaAdmin и CLI saga-stuck', () => {
       ];
 
       expect(
-        await runSagaStuckCli(retry('c-patch', '--context-patch', '{"orderId":"секрет-42"}'), io()),
+        await runSagaStuckCli(retry('c-patch', '--context-patch', '{"orderId":"secret-42"}'), io()),
       ).toBe(0);
       expect({
         tail: out.slice(-2),
-        leaked: out.some((line) => line.includes('секрет-42')),
+        leaked: out.some((line) => line.includes('secret-42')),
         context: (await instanceOf(replica, 'c-patch')).context.orderId,
       }).toEqual({
-        tail: ['retry: поправка контекста — поля orderId', 'retry: ничего не изменено — добавьте --yes'],
+        tail: ['retry: context patch, fields orderId', 'retry: nothing changed; add --yes'],
         leaked: false,
         context: 'c-patch',
       });
 
       expect(
-        await runSagaStuckCli(retry('c-patch', '--context-patch', '{"orderId":"исправлен"}', '--yes'), io()),
+        await runSagaStuckCli(retry('c-patch', '--context-patch', '{"orderId":"corrected"}', '--yes'), io()),
       ).toBe(0);
       const reads: string[] = [];
       expect(
         await runSagaStuckCli(
-          retry('c-file', '--context-patch-file', '/патч.json', '--note', 'сумма', '--yes'),
+          retry('c-file', '--context-patch-file', '/patch.json', '--note', 'amount', '--yes'),
           {
             ...io(),
             readFile: async (path) => {
               reads.push(path);
-              return '{"orderId":"из файла","extra":true}';
+              return '{"orderId":"from file","extra":true}';
             },
           },
         ),
@@ -576,17 +576,17 @@ describeDb('SagaAdmin и CLI saga-stuck', () => {
         reads,
         err,
       }).toEqual({
-        // Поля поверх прежних: reservationId шага reserve на месте.
-        patched: { orderId: 'исправлен', reservationId: 'r-c-patch' },
-        patchedJournal: 'контекст поправлен: orderId',
-        file: { orderId: 'из файла', extra: true, reservationId: 'r-c-file' },
-        fileJournal: 'сумма; контекст поправлен: orderId, extra',
-        reads: ['/патч.json'],
+        // Fields over the old ones: the reservationId of the reserve step is in place.
+        patched: { orderId: 'corrected', reservationId: 'r-c-patch' },
+        patchedJournal: 'context patched: orderId',
+        file: { orderId: 'from file', extra: true, reservationId: 'r-c-file' },
+        fileJournal: 'amount; context patched: orderId, extra',
+        reads: ['/patch.json'],
         err: [],
       });
     });
 
-    it('list --stalled-ms — замёрзшие активные; retry --stalled-ms повторяет шаг в его фазе', async () => {
+    it('list --stalled-ms: stalled active ones; retry --stalled-ms retries the step in its phase', async () => {
       await replica.start(definition, 'cli-frozen', { orderId: 'z' });
       clock.now = new Date(clock.now.getTime() + 5 * MINUTE);
 
@@ -594,7 +594,7 @@ describeDb('SagaAdmin и CLI saga-stuck', () => {
       expect(JSON.parse(out[0] ?? '{}')).toEqual(
         expect.objectContaining({ id: 'cli-frozen', step: 'reserve' }),
       );
-      expect(out.at(-1)).toBe('замёрзших: 1');
+      expect(out.at(-1)).toBe('stalled: 1');
 
       expect(
         await runSagaStuckCli(
@@ -618,7 +618,7 @@ describeDb('SagaAdmin и CLI saga-stuck', () => {
       expect((await instanceOf(replica, 'cli-frozen')).status).toBe(SAGA_STATUS.completed);
     });
 
-    it('resolve, пока строку экземпляра держит шаг: код 1 по ожиданию блокировки (lock_timeout), а не вечное ожидание', async () => {
+    it('resolve while a step holds the instance row: code 1 by the lock wait (lock_timeout), not an endless wait', async () => {
       await stuck('cli-held');
       const holder = await database.pool.connect();
       let outcome: number | string;
@@ -626,14 +626,14 @@ describeDb('SagaAdmin и CLI saga-stuck', () => {
         await holder.query('BEGIN');
         await holder.query(`SELECT 1 FROM ${TEST_TABLES.instances} WHERE id = 'cli-held' FOR UPDATE`);
         const run = runSagaStuckCli(
-          ['resolve', ...TABLES, '--id', 'cli-held', '--note', 'вручную', '--yes'],
+          ['resolve', ...TABLES, '--id', 'cli-held', '--note', 'by hand', '--yes'],
           io(),
         );
-        // Потолок ожидания — 5 с; без него вызов висел бы, пока строку не отпустят.
+        // The wait ceiling is 5 s; without it the call would hang until the row is released.
         const limit = new AbortController();
         outcome = await Promise.race([
           run,
-          delay(9_000, 'висит за блокировкой', { signal: limit.signal }).catch(() => 'снят'),
+          delay(9_000, 'hangs behind the lock', { signal: limit.signal }).catch(() => 'released'),
         ]);
         limit.abort();
         await holder.query('ROLLBACK');
@@ -647,7 +647,7 @@ describeDb('SagaAdmin и CLI saga-stuck', () => {
       });
     });
 
-    it('--help — справка с кодом 0; stats — срез JSON; prune без --yes ничего не удаляет, с --yes — удаляет', async () => {
+    it('--help: help with code 0; stats: a JSON snapshot; prune without --yes deletes nothing, with --yes it deletes', async () => {
       expect(await runSagaStuckCli(['--help'], io())).toBe(0);
       expect(out.at(-1)).toContain('saga-stuck <list|show|retry|resolve|stats|prune>');
 
@@ -661,17 +661,17 @@ describeDb('SagaAdmin и CLI saga-stuck', () => {
 
       out = [];
       expect(await runSagaStuckCli(['prune', ...TABLES, '--older-than-ms', '1'], io())).toBe(0);
-      expect(out.at(-1)).toContain('ничего не удалено');
+      expect(out.at(-1)).toContain('nothing deleted');
       expect((await replica.admin.list({ saga: 'order' })).length).toBe(1);
       expect(await runSagaStuckCli(['prune', ...TABLES, '--older-than-ms', '1', '--yes'], io())).toBe(0);
-      expect(out.at(-1)).toBe('prune: удалено 1');
+      expect(out.at(-1)).toBe('prune: deleted 1');
     });
 
-    it('resolve --yes помечает разобранным; повтор над не-stuck — код 1 с причиной', async () => {
+    it('resolve --yes marks it resolved; a retry over a non-stuck one: code 1 with a reason', async () => {
       await stuck('c-2');
 
       expect(
-        await runSagaStuckCli(['resolve', ...TABLES, '--id', 'c-2', '--note', 'вручную', '--yes'], io()),
+        await runSagaStuckCli(['resolve', ...TABLES, '--id', 'c-2', '--note', 'by hand', '--yes'], io()),
       ).toBe(0);
       expect((await instanceOf(replica, 'c-2')).status).toBe(SAGA_STATUS.resolved);
 
@@ -691,8 +691,8 @@ describeDb('SagaAdmin и CLI saga-stuck', () => {
           io(),
         ),
       ).toBe(1);
-      expect(err.at(-1)).toContain('в состоянии resolved');
-      // Без --yes — тоже отказ с причиной, а не «добавьте --yes» тому, на чём --yes откажет.
+      expect(err.at(-1)).toContain('is in state resolved');
+      // Without --yes, also a refusal with a reason, not "add --yes" for something --yes will refuse.
       out = [];
       expect(
         await runSagaStuckCli(
@@ -709,23 +709,25 @@ describeDb('SagaAdmin и CLI saga-stuck', () => {
           io(),
         ),
       ).toBe(1);
-      expect(out.some((line) => line.includes('добавьте --yes'))).toBe(false);
-      expect(await runSagaStuckCli(['resolve', ...TABLES, '--id', 'c-2', '--note', 'ещё раз'], io())).toBe(1);
-      expect(err.at(-1)).toContain('в состоянии resolved');
-      expect(await runSagaStuckCli(['show', ...TABLES, '--id', 'нет'], io())).toBe(1);
+      expect(out.some((line) => line.includes('add --yes'))).toBe(false);
+      expect(await runSagaStuckCli(['resolve', ...TABLES, '--id', 'c-2', '--note', 'once more'], io())).toBe(
+        1,
+      );
+      expect(err.at(-1)).toContain('is in state resolved');
+      expect(await runSagaStuckCli(['show', ...TABLES, '--id', 'none'], io())).toBe(1);
     });
 
-    it('--stalled-ms 30 суток (длиннее int4 мс) — код 0 и отчёт; сверх общего потолка — код 2 без подключения', async () => {
+    it('--stalled-ms of 30 days (longer than int4 ms): code 0 and a report; above the shared ceiling: code 2 without connecting', async () => {
       const days30 = 30 * 24 * 60 * MINUTE;
       await replica.start(definition, 'month', { orderId: 'm' });
-      // CLI берёт настенные часы: «давно» — по часам сервера, а не процесса спеки.
+      // The CLI takes the wall clock: "long ago" by the server clock, not by the spec process clock.
       await database.pool.query(
         `UPDATE ${TEST_TABLES.instances} SET updated_at = now() - interval '30 days 1 minute'`,
       );
       expect(await runSagaStuckCli(['list', ...TABLES, '--stalled-ms', String(days30)], io())).toBe(0);
       expect(
         out.map((line) => (line.startsWith('{') ? (JSON.parse(line) as { id: string }).id : line)),
-      ).toEqual(['month', 'замёрзших: 1']);
+      ).toEqual(['month', 'stalled: 1']);
       expect(
         await runSagaStuckCli(
           ['list', ...TABLES, '--stalled-ms', String(10 * 365 * 24 * 60 * MINUTE + 1)],

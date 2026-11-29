@@ -3,7 +3,7 @@ import type { SagaRemoteCommand } from './saga-remote-command.type';
 import type { SagaResolvedRetry } from './saga-resolved-retry.type';
 import type { SagaStepArgs } from './saga-step-args.type';
 
-/** Шаг определения в том виде, в каком его исполняет оркестратор. */
+/** A definition step in the form in which the orchestrator executes it. */
 export interface SagaStep {
   readonly name: string;
   readonly kind: 'local' | 'remote';

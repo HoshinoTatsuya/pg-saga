@@ -7,7 +7,7 @@ import { sagaTransactionRunner } from './saga-transaction-runner';
 
 const noop = async (): Promise<void> => undefined;
 
-/** Настройка без базы: зависимости — заглушки, транзакций здесь не бывает. */
+/** A setting without a database: the dependencies are stubs, there are no transactions here. */
 const orchestrator = (
   config: Record<string, unknown> | null = { deliveryTimeoutMs: 20_000, coalescing: null },
   extra: Partial<SagaOrchestratorDeps> = {},
@@ -18,7 +18,7 @@ const orchestrator = (
     inbox: { once: async () => ({ processed: false }) },
     tables: { instances: 'i', journal: 'j' },
     transaction: async () => {
-      throw new Error('транзакций в этой спеке нет');
+      throw new Error('there are no transactions in this spec');
     },
     ...extra,
   } as unknown as SagaOrchestratorDeps);
@@ -33,8 +33,8 @@ const remoteSaga = () =>
     .remoteStep('charge', { command: () => ({ eventType: 'billing.charge', payload: {} }), timeoutMs: 1_000 })
     .build();
 
-describe('SagaOrchestrator.register: определение мимо построителя', () => {
-  it('пустая сага и имя шага длиннее 64 знаков — отказ на старте, а не посреди перехода', () => {
+describe('SagaOrchestrator.register: a definition past the builder', () => {
+  it('an empty saga and a step name longer than 64 characters: refused at startup, not in the middle of a transition', () => {
     expect(() => orchestrator().register({ name: 'raw', version: 1, steps: [] } as never)).toThrow(
       SagaConfigError,
     );
@@ -43,23 +43,23 @@ describe('SagaOrchestrator.register: определение мимо постр�
   });
 
   it.each([
-    ['удалённый шаг без command', { command: null }],
-    ['удалённый шаг без timeoutMs', { timeoutMs: null }],
-    ['удалённый шаг с timeoutMs 0', { timeoutMs: 0 }],
-    ['удалённый шаг с локальной compensate', { compensate: noop }],
-    ['вид шага неизвестен', { kind: 'other' }],
-    ['повтор без maxAttempts', { retry: { backoffMs: 1, maxBackoffMs: 1 } }],
+    ['a remote step without command', { command: null }],
+    ['a remote step without timeoutMs', { timeoutMs: null }],
+    ['a remote step with timeoutMs 0', { timeoutMs: 0 }],
+    ['a remote step with a local compensate', { compensate: noop }],
+    ['an unknown step kind', { kind: 'other' }],
+    ['a retry without maxAttempts', { retry: { backoffMs: 1, maxBackoffMs: 1 } }],
     [
-      'крышка паузы компенсации меньше базы',
+      'a compensation pause cap less than the base',
       { compensationRetry: { maxAttempts: 1, backoffMs: 10, maxBackoffMs: 1 } },
     ],
-  ])('%s — отказ register, а не отказ посреди доставки до DEAD', (_name, patch) => {
+  ])('%s: register refuses, not a failure in the middle of a delivery until DEAD', (_name, patch) => {
     const base = remoteSaga();
     const broken = { ...base, steps: [{ ...base.steps[0], ...patch }] };
     expect(() => orchestrator().register(broken as never)).toThrow(SagaConfigError);
   });
 
-  it('двойники: определение построителя (локальное и удалённое) принимается', () => {
+  it('counterparts: a builder definition (local and remote) is accepted', () => {
     expect(() => orchestrator().register(remoteSaga()).register(sagaWith())).not.toThrow();
     const local = sagaWith();
     expect(() =>
@@ -70,24 +70,24 @@ describe('SagaOrchestrator.register: определение мимо постр�
   });
 });
 
-describe('SagaOrchestrator: потолок доставки релея — из настроек хранилища outbox', () => {
-  it('шаг вместе с ожиданием строки (5 с) и ROLLBACK (2 с) не короче потолка outbox — отказ register', () => {
+describe('SagaOrchestrator: the relay delivery ceiling comes from the outbox store settings', () => {
+  it('a step together with the row wait (5 s) and ROLLBACK (2 s) no shorter than the outbox ceiling: register refuses', () => {
     expect(() => orchestrator({ deliveryTimeoutMs: 20_000 }).register(sagaWith(13_000))).toThrow(
-      /ожидание строки 5000 мс \+ ROLLBACK 2000 мс не меньше потолка доставки релея 20000/,
+      /row wait 5000 ms \+ ROLLBACK 2000 ms is not less than the relay delivery ceiling 20000/,
     );
     expect(() => orchestrator({ deliveryTimeoutMs: 20_000 }).register(sagaWith(12_999))).not.toThrow();
-    // Шаг по умолчанию укладывается в потолок outbox по умолчанию.
+    // The default step fits into the default outbox ceiling.
     expect(() => orchestrator({ deliveryTimeoutMs: 20_000 }).register(sagaWith())).not.toThrow();
   });
 
-  it('ожидание строки и ROLLBACK — те, что применяет РАННЕР, а не настройки оркестратора', () => {
+  it('the row wait and ROLLBACK are those the RUNNER applies, not the orchestrator settings', () => {
     const fakeDb = { $client: {} };
     const runner = (options: Parameters<typeof sagaTransactionRunner>[1]) =>
       orchestrator({ deliveryTimeoutMs: 20_000 }, { transaction: sagaTransactionRunner(fakeDb, options) });
-    // Раннер ждёт строку 15 с: шаг 12 с не уложится, хотя у оркестратора ожидание по умолчанию 5 с.
-    expect(() => runner({ lockTimeoutMs: 15_000 }).register(sagaWith())).toThrow(/ожидание строки 15000 мс/);
-    expect(() => runner({ rollbackTimeoutMs: 4_000 }).register(sagaWith())).toThrow(/ROLLBACK 4000 мс/);
-    // Двойник: раннер с короткими потолками принимает шаг, который отверг бы оркестратор с deps.lockTimeoutMs 15 с.
+    // The runner waits for the row for 15 s: a 12 s step does not fit, although the orchestrator default wait is 5 s.
+    expect(() => runner({ lockTimeoutMs: 15_000 }).register(sagaWith())).toThrow(/row wait 15000 ms/);
+    expect(() => runner({ rollbackTimeoutMs: 4_000 }).register(sagaWith())).toThrow(/ROLLBACK 4000 ms/);
+    // The counterpart: a runner with short ceilings accepts a step the orchestrator with deps.lockTimeoutMs 15 s would refuse.
     expect(() =>
       orchestrator(
         { deliveryTimeoutMs: 20_000 },
@@ -97,7 +97,7 @@ describe('SagaOrchestrator: потолок доставки релея — из 
   });
 
   it.each([Number.NaN, -1, 0, 1.5, Number.POSITIVE_INFINITY])(
-    'lockTimeoutMs оркестратора %p — отказ в конструкторе, а не замерзание на первой доставке',
+    'orchestrator lockTimeoutMs %p: refused in the constructor, not a freeze on the first delivery',
     (lockTimeoutMs) => {
       expect(() => orchestrator(undefined, { lockTimeoutMs })).toThrow(SagaConfigError);
     },
@@ -111,28 +111,28 @@ describe('SagaOrchestrator: потолок доставки релея — из 
     expect(() => sagaTransactionRunner({ $client: {} }, { [name]: value })).toThrow(SagaConfigError);
   });
 
-  it('потолок outbox меньше значения релея по умолчанию (10 с): шаг 3 с + 5 с + 2 с — отказ; потолок больше — шаг в минуту принят', () => {
+  it('an outbox ceiling less than the relay default (10 s): a step of 3 s + 5 s + 2 s is refused; a larger ceiling: a one-minute step is accepted', () => {
     expect(() => orchestrator({ deliveryTimeoutMs: 10_000 }).register(sagaWith(3_000))).toThrow(
-      /не меньше потолка доставки релея 10000/,
+      /is not less than the relay delivery ceiling 10000/,
     );
-    // Шаг по умолчанию (12 с) при потолке 10 с — тоже отказ: сверка не отключается.
+    // The default step (12 s) with a 10 s ceiling is also refused: the check is not disabled.
     expect(() => orchestrator({ deliveryTimeoutMs: 10_000 }).register(sagaWith())).toThrow(SagaConfigError);
     expect(() => orchestrator({ deliveryTimeoutMs: 120_000 }).register(sagaWith(60_000))).not.toThrow();
   });
 
-  it('outbox без config (не хранилище OutboxStore) — отказ на старте, а не сверка с выдуманным потолком', () => {
+  it('an outbox without config (not an OutboxStore): refused at startup, not checked against an invented ceiling', () => {
     expect(() => orchestrator(null)).toThrow(/outbox\.config\.deliveryTimeoutMs/);
   });
 
-  it('registerHandlers подписывает три типа событий саги', () => {
+  it('registerHandlers subscribes the three saga event types', () => {
     const registered: string[] = [];
     orchestrator().registerHandlers({ register: (type: string) => registered.push(type) });
     expect(registered.sort()).toEqual(['saga.command', 'saga.reply', 'saga.timer']);
   });
 });
 
-describe('SagaOrchestrator: типы событий саги и outbox', () => {
-  it('тип длиннее varchar(64) или с правилом слияния в outbox — отказ на старте', () => {
+describe('SagaOrchestrator: saga event types and the outbox', () => {
+  it('a type longer than varchar(64) or with a merge rule in the outbox: refused at startup', () => {
     expect(() =>
       orchestrator(
         { deliveryTimeoutMs: 20_000 },
@@ -143,28 +143,28 @@ describe('SagaOrchestrator: типы событий саги и outbox', () => {
     ).toThrow(SagaConfigError);
     expect(() =>
       orchestrator({ deliveryTimeoutMs: 20_000, coalescing: { rules: { 'saga.reply': {} } } }),
-    ).toThrow(/правило слияния/);
-    // Двойник: правило слияния у ДРУГОГО типа — не помеха.
+    ).toThrow(/merge rule/);
+    // The counterpart: a merge rule for ANOTHER type is no obstacle.
     expect(() =>
       orchestrator({ deliveryTimeoutMs: 20_000, coalescing: { rules: { 'orders.changed': {} } } }),
     ).not.toThrow();
   });
 });
 
-describe('SagaOrchestrator: проверки конфигурации', () => {
-  it('типы команды, таймера и ответа совпадают — отказ на старте; разные свои — приняты', () => {
-    expect(() => orchestrator(undefined, { eventTypes: { timer: 'saga.command' } })).toThrow(/различаться/);
-    expect(() => orchestrator(undefined, { eventTypes: { reply: 'saga.timer' } })).toThrow(/различаться/);
+describe('SagaOrchestrator: configuration checks', () => {
+  it('the command, timer and reply types coincide: refused at startup; different own ones are accepted', () => {
+    expect(() => orchestrator(undefined, { eventTypes: { timer: 'saga.command' } })).toThrow(/must differ/);
+    expect(() => orchestrator(undefined, { eventTypes: { reply: 'saga.timer' } })).toThrow(/must differ/);
     expect(() =>
       orchestrator(undefined, { eventTypes: { command: 'o.cmd', timer: 'o.timer', reply: 'o.reply' } }),
     ).not.toThrow();
   });
 
-  it('та же версия саги второй раз — отказ register (молчаливой подмены нет); другая версия — принята', () => {
+  it('the same saga version a second time: register refuses (no silent replacement); another version is accepted', () => {
     const first = sagaWith();
     const target = orchestrator().register(first);
-    expect(() => target.register(first)).toThrow(/уже зарегистрирована/);
-    expect(() => target.register(sagaWith())).toThrow(/уже зарегистрирована/);
+    expect(() => target.register(first)).toThrow(/is already registered/);
+    expect(() => target.register(sagaWith())).toThrow(/is already registered/);
     expect(() =>
       target.register(
         defineSaga<{ id: string }>('slow', { version: 2 }).step('a', { execute: noop }).build(),
@@ -172,7 +172,7 @@ describe('SagaOrchestrator: проверки конфигурации', () => {
     ).not.toThrow();
   });
 
-  it('хук definitionUnavailable — только на отказ «нет версии/шаги разошлись», не на любой отказ доставки', async () => {
+  it('the definitionUnavailable hook fires only on a "no version / steps diverged" refusal, not on any delivery failure', async () => {
     const events: string[] = [];
     const failing = (error: Error) =>
       orchestrator(undefined, {
@@ -189,13 +189,13 @@ describe('SagaOrchestrator: проверки конфигурации', () => {
       stepIndex: 0,
       attempt: 1,
     };
-    await expect(failing(new Error('обрыв соединения')).handle('saga.command', command)).rejects.toThrow(
-      'обрыв соединения',
+    await expect(failing(new Error('connection break')).handle('saga.command', command)).rejects.toThrow(
+      'connection break',
     );
     expect(events).toEqual([]);
-    // Двойник: настоящий отказ определения — хук вызван.
+    // The counterpart: a real definition refusal: the hook is called.
     await expect(
-      failing(new SagaDefinitionUnavailableError('order', 3, 'версия не зарегистрирована')).handle(
+      failing(new SagaDefinitionUnavailableError('order', 3, 'the version is not registered')).handle(
         'saga.command',
         command,
       ),

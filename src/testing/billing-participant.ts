@@ -7,10 +7,10 @@ import { sagaReplyOf } from '../remote/saga-reply-of';
 import type { SagaCommandMeta } from '../types/saga-command-meta.type';
 import { recordEffect, type SagaReplica } from './saga-rig';
 
-/** Что участник делает с очередной командой фазы: ответить, отказать или промолчать (ответ потерян). */
+/** What the participant does with the next command of a phase: reply, refuse or stay silent (the reply is lost). */
 export type BillingMode = 'ok' | 'fail' | 'reject' | 'silent';
 
-/** Поведение участника по фазам: очередь режимов; пустая — `ok`. Полученные команды — в `received`. */
+/** The participant behaviour per phase: a queue of modes; empty means `ok`. Received commands go to `received`. */
 export interface BillingScript {
   readonly execute: BillingMode[];
   readonly compensate: BillingMode[];
@@ -20,8 +20,8 @@ export interface BillingScript {
 export const newBillingScript = (): BillingScript => ({ execute: [], compensate: [], received: [] });
 
 /**
- * Участник в той же базе: эффект шага — один на `stepKey` (inbox участника),
- * ответ — событием outbox в той же транзакции, что и эффект.
+ * A participant in the same database: the step effect is one per `stepKey` (the participant inbox),
+ * the reply is an outbox event in the same transaction as the effect.
  */
 export const billingParticipant =
   (script: BillingScript) =>
@@ -49,9 +49,9 @@ export const billingParticipant =
         await replica.inbox.once(tx, 'billing', meta.stepKey, async () => {
           await recordEffect(tx, meta.sagaId, 'billing', meta.phase, meta.attempt);
         });
-        // Дубль по stepKey (ручной повтор, повтор после таймаута) — тот же
-        // исход ещё раз: эффект уже есть, а молчание оставило бы сагу ждать
-        // ответа, который не придёт никогда.
+        // A duplicate by stepKey (a manual retry, a retry after a timeout) gets the same
+        // outcome again: the effect already exists, and silence would leave the saga waiting for
+        // a reply that will never come.
         await replica.outbox.enqueue(
           tx,
           [sagaReplyMessage(sagaReplyOf(meta, { ok: true, data: { chargeId: `ch-${meta.sagaId}` } }))],
@@ -59,14 +59,14 @@ export const billingParticipant =
         );
       });
     };
-    // Порт на тип: команда не той фазы под этим типом (возврат, отправленный
-    // как списание) — отказ доставки, а не молча выполненный не тот шаг.
+    // A port per type: a command of the wrong phase under this type (a refund sent
+    // as a charge) is a delivery failure, not a silently executed wrong step.
     const only =
       (phase: SagaCommandMeta['phase']): OutboxDeliveryPort =>
       async (delivery, ...rest) => {
         const { meta } = parseSagaCommand(delivery.payload);
         if (meta.phase !== phase) {
-          throw new Error(`billing: команда фазы ${meta.phase} пришла типом для фазы ${phase}`);
+          throw new Error(`billing: a command of phase ${meta.phase} came with the type for phase ${phase}`);
         }
         await port(delivery, ...rest);
       };
@@ -76,7 +76,7 @@ export const billingParticipant =
     ];
   };
 
-/** Сага с удалённым шагом посередине: reserve (локальный) → charge (участник) → ship (локальный). */
+/** A saga with a remote step in the middle: reserve (local) → charge (participant) → ship (local). */
 export const paymentSaga = () =>
   defineSaga<{ orderId: string }>('payment', { version: 1 })
     .step('reserve', {

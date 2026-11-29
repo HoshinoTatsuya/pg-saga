@@ -1,13 +1,13 @@
 import { SAGA_STEP_REJECTED_MARK as REJECTED } from './saga-step-rejected-mark.constant';
 
 /**
- * Окончательный отказ шага: бросьте из `execute`, чтобы не тратить повторы
- * (бизнес-отказ: «нет на складе», «карта отклонена») — компенсации начнутся
- * сразу. Из `compensate` — экземпляр сразу уходит в `stuck`.
+ * A final step refusal: throw it from `execute` to avoid spending retries
+ * (a business refusal: "out of stock", "card declined"): compensations start
+ * at once. From `compensate`: the instance goes to `stuck` at once.
  *
- * Распознаётся по метке, а не `instanceof`: шаг может бросить его из другой
- * копии пакета (библиотека участника на своей версии), и `instanceof` тогда
- * ложен — окончательный отказ тратил бы повторы как обычный.
+ * Recognized by a mark, not by `instanceof`: a step may throw it from another
+ * copy of the package (a participant library on its own version), and `instanceof` is then
+ * false: a final refusal would spend retries like an ordinary one.
  */
 export class SagaStepRejectedError extends Error {
   public override readonly name = 'SagaStepRejectedError';
@@ -15,9 +15,9 @@ export class SagaStepRejectedError extends Error {
   public readonly [REJECTED] = true;
 
   /**
-   * Окончательный отказ из ЛЮБОЙ копии пакета — и обёрнутый: транспорт или
-   * код шага часто оборачивают отказ (`new Error('…', { cause })`), и без
-   * обхода `cause` окончательный отказ тратил бы повторы.
+   * A final refusal from ANY copy of the package, and a wrapped one too: the transport or
+   * the step code often wraps a failure (`new Error('…', { cause })`), and without
+   * walking `cause` a final refusal would spend retries.
    */
   public static is(error: unknown): boolean {
     let current: unknown = error;

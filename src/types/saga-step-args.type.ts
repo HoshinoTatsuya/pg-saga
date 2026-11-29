@@ -1,30 +1,30 @@
 import type { OutboxTransaction } from '@hoshinotatsuya/outbox';
 
-/** Что получает локальный шаг (`execute`) и его компенсация (`compensate`). */
+/** What a local step (`execute`) and its compensation (`compensate`) receive. */
 export interface SagaStepArgs<Ctx> {
   /**
-   * Транзакция шага: в ней же пишутся состояние экземпляра, журнал и
-   * следующая команда. Запись шага через неё атомарна с продвижением саги;
-   * запись мимо неё (другое соединение, HTTP) — at least once.
+   * The step transaction: the instance state, the journal and the
+   * next command are written in it too. A step write through it is atomic with the saga progress;
+   * a write past it (another connection, HTTP) is at least once.
    */
   readonly tx: OutboxTransaction;
   readonly context: Readonly<Ctx>;
   readonly sagaId: string;
   /**
-   * Ключ идемпотентности шага `<sagaId>#<воплощение>:<фаза>:<номер шага>` —
-   * один во всех попытках и поколениях этого экземпляра, другой у нового
-   * экземпляра с тем же id: его стоит передавать внешней системе
+   * The step idempotency key `<sagaId>#<incarnation>:<phase>:<step number>`:
+   * the same in all attempts and generations of this instance, different for a new
+   * instance with the same id: it is worth passing to an external system
    * (`Idempotency-Key`).
    */
   readonly stepKey: string;
   /**
-   * Ключ ВЫПОЛНЕНИЯ этого шага (в фазе выполнения равен `stepKey`): компенсация
-   * по нему находит то, что отменять, даже если исход выполнения неизвестен и
-   * в контекст ничего не попало.
+   * The EXECUTION key of this step (in the execution phase it equals `stepKey`): the compensation
+   * finds by it what to undo, even if the execution outcome is unknown and
+   * nothing got into the context.
    */
   readonly executeStepKey: string;
-  /** Номер попытки, с 1. */
+  /** The attempt number, from 1. */
   readonly attempt: number;
-  /** Прерывается по `timeoutMs` шага и по потолку доставки релея. */
+  /** Aborted by the step `timeoutMs` and by the relay delivery ceiling. */
   readonly signal: AbortSignal;
 }

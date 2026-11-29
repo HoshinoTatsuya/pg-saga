@@ -8,24 +8,24 @@ import type { SagaTransactionRunner } from '../types/saga-transaction-runner.typ
 import { sagaRunnerLimits } from './saga-runner-limits';
 
 /**
- * Транзакция саги — `transactionKeepingFailure` из `@hoshinotatsuya/pg-runtime`:
- * соединение не утекает и не возвращается в пул сломанным, обрыв после COMMIT —
- * `CommitOutcomeUnknownError` (доставку повторит outbox, inbox решит, было ли),
- * повтор всей работы на 40001/40P01, потолок ожидания блокировок.
+ * The saga transaction is `transactionKeepingFailure` from `@hoshinotatsuya/pg-runtime`:
+ * the connection does not leak and does not go back to the pool broken, a break after COMMIT is
+ * `CommitOutcomeUnknownError` (the outbox retries the delivery, the inbox decides whether it happened),
+ * the whole work is retried on 40001/40P01, there is a ceiling on waiting for locks.
  *
- * И потолок ПРОСТОЯ транзакции (`idle_in_transaction_session_timeout`):
- * клиент, потерявший сеть посреди шага (замёрзший маршрут, пауза узла),
- * отпускает соединение по своим таймаутам, а сервер этого не видит — сессия
- * стоит «idle in transaction» с блокировкой строки экземпляра и ключом inbox,
- * пока не оттает сеть или не сработает TCP keepalive сервера (часы). Отмена и
- * доставки экземпляра всё это время отказывают по ожиданию блокировки.
- * Потолок обязан быть больше самого долгого простоя ЗАКОННОГО шага (шаг между
- * своими запросами ждёт внешний вызов): оркестратор берёт потолок доставки
- * релея (`deliveryTimeoutMs`), который больше любого локального шага.
+ * And the transaction IDLE ceiling (`idle_in_transaction_session_timeout`):
+ * a client that lost the network in the middle of a step (a frozen route, a node pause)
+ * releases the connection by its own timeouts, but the server does not see this: the session
+ * stays "idle in transaction" with the instance row lock and the inbox key
+ * until the network thaws or the server TCP keepalive fires (hours). The cancellation and the
+ * deliveries of the instance fail on waiting for the lock all this time.
+ * The ceiling must exceed the longest idle time of a LEGITIMATE step (a step between
+ * its own queries waits for an external call): the orchestrator takes the relay delivery
+ * ceiling (`deliveryTimeoutMs`), which is larger than any local step.
  *
- * Потолки раннера (`lockTimeoutMs`, `rollbackTimeoutMs`, простой) он
- * регистрирует за собой: `register` оркестратора считает бюджет доставки по
- * ним, а не по своим настройкам, которые до этого раннера не доходят.
+ * The runner registers its ceilings (`lockTimeoutMs`, `rollbackTimeoutMs`, idle)
+ * for itself: the orchestrator `register` computes the delivery budget from
+ * them, not from its own settings, which do not reach this runner.
  */
 export const sagaTransactionRunner = (
   db: unknown,
@@ -33,14 +33,14 @@ export const sagaTransactionRunner = (
     readonly lockTimeoutMs?: number;
     readonly attempts?: number;
     readonly idleInTransactionTimeoutMs?: number;
-    /** Потолок ROLLBACK, мс; по умолчанию `SAGA_DEFAULTS.rollbackTimeoutMs`. */
+    /** The ROLLBACK ceiling in ms; `SAGA_DEFAULTS.rollbackTimeoutMs` by default. */
     readonly rollbackTimeoutMs?: number;
   } = {},
 ): SagaTransactionRunner => {
   if (typeof (db as { $client?: unknown } | null)?.$client !== 'object') {
     throw new SagaConfigError(
       'db',
-      'своя транзакция саги нужна над пулом pg (drizzle(pool)); иначе передайте deps.transaction',
+      'the saga own transaction needs a pg pool (drizzle(pool)); otherwise pass deps.transaction',
     );
   }
   const lockTimeoutMs = integer('lockTimeoutMs', options.lockTimeoutMs ?? SAGA_DEFAULTS.lockTimeoutMs, 1);

@@ -3,7 +3,7 @@ import type { SagaJournalEvent } from '../types/saga-journal-event.type';
 import type { SagaPhase } from '../types/saga-phase.type';
 import { decodeTimestamp } from './decode-timestamp';
 
-/** Строка журнала от драйвера pg (bigint id — строкой, как его отдаёт драйвер). */
+/** A journal row from the pg driver (the bigint id as a string, as the driver returns it). */
 export const decodeJournalEntry = (row: Record<string, unknown>): SagaJournalEntry => ({
   id: String(row.id),
   sagaId: String(row.saga_id),

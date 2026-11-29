@@ -13,11 +13,11 @@ import type { SagaStep } from '../types/saga-step.type';
 import type { SagaStepOutput } from '../types/saga-step-output.type';
 
 /**
- * Построитель определения: каждый шаг возвращает НОВЫЙ построитель, чей
- * контекст — прежний плюс выход шага. Следующий шаг видит в `context` поля
- * всех предыдущих, и обращение к полю, которого шаги не дают, не
- * компилируется. Построитель неизменяем: ветка от общего префикса не портит
- * соседнюю.
+ * The definition builder: every step returns a NEW builder whose
+ * context is the previous one plus the step output. The next step sees in `context` the fields
+ * of all previous ones, and accessing a field no step provides does not
+ * compile. The builder is immutable: a branch from a shared prefix does not spoil
+ * its sibling.
  */
 export class SagaBuilder<Input extends object, Ctx extends object> {
   public constructor(
@@ -26,17 +26,17 @@ export class SagaBuilder<Input extends object, Ctx extends object> {
     private readonly _steps: readonly SagaStep[],
   ) {}
 
-  /** Локальный шаг: выполняется в транзакции продвижения саги. */
-  // biome-ignore lint/suspicious/noConfusingVoidType: шаг без выхода объявляется `async () => {}` — это Promise<void>, не Promise<undefined>
+  /** A local step: runs in the saga progress transaction. */
+  // biome-ignore lint/suspicious/noConfusingVoidType: a step without output is declared `async () => {}`, which is Promise<void>, not Promise<undefined>
   public step<Out extends object | void = void>(
     name: string,
     spec: SagaLocalStepSpec<Ctx, Out>,
   ): SagaBuilder<Input, SagaContextMerge<Ctx, SagaStepOutput<Out>>> {
     if (typeof spec?.execute !== 'function') {
-      throw new SagaConfigError(`step ${sagaValueText(name)}`, 'нужна функция execute');
+      throw new SagaConfigError(`step ${sagaValueText(name)}`, 'an execute function is required');
     }
     if (spec.compensate !== undefined && typeof spec.compensate !== 'function') {
-      throw new SagaConfigError(`step ${sagaValueText(name)}`, 'compensate — функция');
+      throw new SagaConfigError(`step ${sagaValueText(name)}`, 'compensate must be a function');
     }
     return this._with({
       name: this._stepName(name),
@@ -46,8 +46,8 @@ export class SagaBuilder<Input extends object, Ctx extends object> {
       command: null,
       compensation: null,
       ...this._retries(name, spec),
-      // Без своего потолка — потолок по умолчанию, а не «без потолка»: шаг
-      // дольше доставки релея иначе молча замораживал бы экземпляр.
+      // Without its own ceiling, the default ceiling applies, not "no ceiling": a step
+      // longer than the relay delivery would otherwise silently freeze the instance.
       timeoutMs:
         spec.timeoutMs === undefined
           ? SAGA_DEFAULTS.localStepTimeoutMs
@@ -55,16 +55,16 @@ export class SagaBuilder<Input extends object, Ctx extends object> {
     });
   }
 
-  /** Удалённый шаг: команда участнику через outbox, ответ — `handleReply`. */
+  /** A remote step: a command to a participant through the outbox, the reply via `handleReply`. */
   public remoteStep<Out extends object = Record<never, never>>(
     name: string,
     spec: SagaRemoteStepSpec<Ctx, Out>,
   ): SagaBuilder<Input, SagaContextMerge<Ctx, Out>> {
     if (typeof spec?.command !== 'function') {
-      throw new SagaConfigError(`remoteStep ${sagaValueText(name)}`, 'нужна функция command');
+      throw new SagaConfigError(`remoteStep ${sagaValueText(name)}`, 'a command function is required');
     }
     if (spec.compensation !== undefined && typeof spec.compensation !== 'function') {
-      throw new SagaConfigError(`remoteStep ${sagaValueText(name)}`, 'compensation — функция');
+      throw new SagaConfigError(`remoteStep ${sagaValueText(name)}`, 'compensation must be a function');
     }
     return this._with({
       name: this._stepName(name),
@@ -80,7 +80,7 @@ export class SagaBuilder<Input extends object, Ctx extends object> {
 
   public build(): SagaDefinition<Input, Ctx> {
     if (this._steps.length === 0) {
-      throw new SagaConfigError(`saga ${this._name}`, 'нет ни одного шага');
+      throw new SagaConfigError(`saga ${this._name}`, 'there are no steps');
     }
     return Object.freeze({
       name: this._name,
@@ -92,7 +92,7 @@ export class SagaBuilder<Input extends object, Ctx extends object> {
   private _stepName(name: unknown): string {
     const checked = sagaName('step', name);
     if (this._steps.some((step) => step.name === checked)) {
-      throw new SagaConfigError(`step ${checked}`, `шаг с этим именем в саге ${this._name} уже есть`);
+      throw new SagaConfigError(`step ${checked}`, `saga ${this._name} already has a step with this name`);
     }
     return checked;
   }

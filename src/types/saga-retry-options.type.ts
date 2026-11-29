@@ -1,10 +1,10 @@
 /**
- * Повтор шага или компенсации. Пауза перед попыткой N+1 —
- * `min(maxBackoffMs, backoffMs × 2^(N−1))`, из них половина — случайная
- * (реплики, отказавшие вместе, не повторяют в ногу).
+ * A retry of a step or a compensation. The pause before attempt N+1 is
+ * `min(maxBackoffMs, backoffMs × 2^(N-1))`, half of it random
+ * (replicas that failed together do not retry in lockstep).
  */
 export interface SagaRetryOptions {
-  /** Попыток всего, включая первую; целое ≥ 1. */
+  /** Total attempts, including the first; an integer ≥ 1. */
   readonly maxAttempts?: number;
   readonly backoffMs?: number;
   readonly maxBackoffMs?: number;

@@ -8,7 +8,7 @@ import type { SagaTablesOptions } from '../types/saga-tables-options.type';
 import { defineSagaTables } from './define-saga-tables';
 import { sagaTablesSql } from './saga-tables-sql';
 
-/** Колонка, как её видит каталог. */
+/** A column as the catalog sees it. */
 interface CatalogColumn {
   name: string;
   type: string;
@@ -17,10 +17,10 @@ interface CatalogColumn {
   identity: string;
 }
 
-/** Имя типа каталога → имя, которым его пишет drizzle (`getSQLType`). */
+/** A catalog type name → the name drizzle writes it with (`getSQLType`). */
 const drizzleTypeName = (catalog: string): string => catalog.replace(/^character varying/, 'varchar');
 
-/** Таблица drizzle в форме каталога: колонки (с ТИПАМИ), PK, индексы, внешние ключи. */
+/** A drizzle table in the catalog form: columns (with TYPES), PK, indexes, foreign keys. */
 const fromSchema = (table: PgTable) => {
   const config = getTableConfig(table);
   return {
@@ -40,9 +40,9 @@ const fromSchema = (table: PgTable) => {
     indexes: config.indexes
       .map((index) => ({
         name: String(index.config.name),
-        // Выражение в индексе (последнее движение) — без имени колонки, как и в каталоге.
+        // An expression in an index (the last move) has no column name, as in the catalog.
         columns: index.config.columns.map((column) =>
-          is(column, SQL) ? '(выражение)' : (column as PgColumn).name,
+          is(column, SQL) ? '(expression)' : (column as PgColumn).name,
         ),
       }))
       .sort((a, b) => a.name.localeCompare(b.name)),
@@ -61,11 +61,11 @@ const fromSchema = (table: PgTable) => {
 };
 
 /**
- * Схема drizzle (`defineSagaTables`) и DDL ручной миграции (`sagaTablesSql`)
- * описывают одни таблицы: проверяется по каталогу базы, ВКЛЮЧАЯ типы колонок,
- * NOT NULL, DEFAULT, identity, PK, индексы и внешний ключ журнала.
+ * The drizzle schema (`defineSagaTables`) and the manual migration DDL (`sagaTablesSql`)
+ * describe the same tables: checked against the database catalog, INCLUDING column types,
+ * NOT NULL, DEFAULT, identity, PK, indexes and the journal foreign key.
  */
-describeDb('Таблицы саги: схема drizzle и DDL', () => {
+describeDb('Saga tables: the drizzle schema and the DDL', () => {
   let database: TestDatabase;
 
   const catalog = async (table: string) => {
@@ -83,7 +83,7 @@ describeDb('Таблицы саги: схема drizzle и DDL', () => {
       columns: string[];
     }>(
       `SELECT c.relname AS name, i.indisprimary AS primary,
-              array(SELECT COALESCE(a.attname::text, '(выражение)') FROM unnest(i.indkey) WITH ORDINALITY k(n, o)
+              array(SELECT COALESCE(a.attname::text, '(expression)') FROM unnest(i.indkey) WITH ORDINALITY k(n, o)
                       LEFT JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = k.n ORDER BY k.o) AS columns
          FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid
         WHERE i.indrelid = $1::regclass ORDER BY c.relname`,
@@ -131,13 +131,13 @@ describeDb('Таблицы саги: схема drizzle и DDL', () => {
   });
 
   it.each([
-    ['имена по умолчанию', { instances: 'saga_instances', journal: 'saga_journal' }],
-    ['свои имена', { instances: 'checkout_sagas', journal: 'checkout_saga_steps' }],
-    // Своя схема: DDL кладёт таблицы и внешний ключ в неё, drizzle — тоже.
-    ['своя схема', { instances: 'saga_instances', journal: 'saga_journal', schema: 'saga_own' }],
-    // Длинные имена таблиц: производные имена длиннее 63 байт — свои имена индексов и ограничений.
+    ['default names', { instances: 'saga_instances', journal: 'saga_journal' }],
+    ['own names', { instances: 'checkout_sagas', journal: 'checkout_saga_steps' }],
+    // An own schema: the DDL puts the tables and the foreign key into it, drizzle does too.
+    ['an own schema', { instances: 'saga_instances', journal: 'saga_journal', schema: 'saga_own' }],
+    // Long table names: derived names longer than 63 bytes need own index and constraint names.
     [
-      'длинные имена таблиц и свои имена индексов',
+      'long table names and own index names',
       {
         instances: `checkout_${'i'.repeat(48)}`,
         journal: `checkout_${'j'.repeat(48)}`,
@@ -159,7 +159,7 @@ describeDb('Таблицы саги: схема drizzle и DDL', () => {
       string,
       { instances: string; journal: string; schema?: string; indexNames?: Partial<SagaIndexNames> },
     ]
-  >)('%s: каталог совпадает со схемой drizzle у обеих таблиц', async (_label, options) => {
+  >)('%s: the catalog matches the drizzle schema for both tables', async (_label, options) => {
     if (options.schema !== undefined) {
       await database.pool.query(`CREATE SCHEMA "${options.schema}"`);
     }
@@ -173,7 +173,7 @@ describeDb('Таблицы саги: схема drizzle и DDL', () => {
 
     expect(instances).toEqual(fromSchema(tables.instances));
     expect(journal).toEqual(fromSchema(tables.journal));
-    // Сверка не выродилась: типы реально сравнивались, и у каждой таблицы есть что сравнить.
+    // The comparison did not degenerate: types were really compared, and each table has something to compare.
     expect(instances.columns.map((column) => [column.name, column.type])).toEqual(
       expect.arrayContaining([
         ['context', 'jsonb'],
@@ -203,12 +203,12 @@ describeDb('Таблицы саги: схема drizzle и DDL', () => {
       instances: [options.indexNames?.instancesStateCheck ?? `${options.instances}_state_check`],
       journal: [options.indexNames?.journalPhaseCheck ?? `${options.journal}_phase_check`],
     });
-    expect(instances.indexes.find((index) => index.columns.includes('(выражение)'))?.columns).toEqual([
+    expect(instances.indexes.find((index) => index.columns.includes('(expression)'))?.columns).toEqual([
       'status',
-      '(выражение)',
+      '(expression)',
       'id',
     ]);
-    // Имена в каталоге — заданные (или производные), а не обрезанные сервером.
+    // The names in the catalog are the given (or derived) ones, not truncated by the server.
     expect({
       pkeys: [...instances.primaryKeys, ...journal.primaryKeys],
       indexes: [...instances.indexes, ...journal.indexes].map((index) => index.name).sort(),
@@ -224,7 +224,7 @@ describeDb('Таблицы саги: схема drizzle и DDL', () => {
         options.indexNames?.journalSagaIdx ?? `${options.journal}_saga_idx`,
       ].sort(),
     });
-    // Своя схема: таблицы и цель внешнего ключа — в ней, а не в search_path.
+    // An own schema: the tables and the foreign key target are in it, not in search_path.
     const placed = await database.pool.query<{ schema: string }>(
       `SELECT DISTINCT n.nspname AS schema FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
         WHERE c.relname = ANY($1) AND c.relkind = 'r'`,
@@ -235,14 +235,14 @@ describeDb('Таблицы саги: схема drizzle и DDL', () => {
     expect(journal.columns).toHaveLength(10);
   });
 
-  it('имена вне [a-z_], одинаковые или с производным именем длиннее 63 байт — отказ и в DDL, и в схеме', () => {
+  it('names outside [a-z_], identical ones or with a derived name longer than 63 bytes are refused both in the DDL and in the schema', () => {
     const long = `j${'x'.repeat(55)}`;
     const cases: ReadonlyArray<readonly [SagaTablesOptions, RegExp]> = [
       [{ instances: 'Sagas', journal: 'saga_journal' }, /instances/],
       [{ instances: 'same', journal: 'same' }, /journal/],
-      // Подсказка — какое имя задать.
+      // The hint says which name to set.
       [{ instances: 'saga_instances', journal: long }, /indexNames\.journalSagaFkey/],
-      // Своё имя — то же правило, что у таблиц; неизвестный ключ — отказ, а не тихое производное имя.
+      // An own name follows the same rule as the tables; an unknown key is refused, not a silent derived name.
       [
         { instances: 'a', journal: 'b', indexNames: { instancesPkey: 'Bad-Name' } },
         /indexNames\.instancesPkey/,
@@ -251,11 +251,11 @@ describeDb('Таблицы саги: схема drizzle и DDL', () => {
         { instances: 'a', journal: 'b', indexNames: { instancesPk: 'a_pk' } as never },
         /indexNames\.instancesPk/,
       ],
-      // Имя индекса совпало с таблицей или с другим индексом — отказ здесь, а не на середине миграции.
+      // An index name coincided with a table or another index: refused here, not in the middle of a migration.
       [{ instances: 'a', journal: 'b', indexNames: { instancesCreatedIdx: 'b' } }, /instancesCreatedIdx/],
       [{ instances: 'a', journal: 'b', indexNames: { journalSagaIdx: 'a_pkey' } }, /journalSagaIdx/],
       [{ instances: 'a', journal: 'b', indexNames: { journalSagaFkey: 'b_pkey' } }, /journalSagaFkey/],
-      // Одно длинное производное не спасено заданными другими.
+      // One long derived name is not saved by others being set.
       [
         { instances: 'saga_instances', journal: long, indexNames: { journalSagaFkey: 'j_fk' } },
         /indexNames\.journalSagaIdx/,
@@ -265,7 +265,7 @@ describeDb('Таблицы саги: схема drizzle и DDL', () => {
       expect(() => sagaTablesSql(options)).toThrow(field);
       expect(() => defineSagaTables(options)).toThrow(SagaConfigError);
     }
-    // Двойник: всё длинное названо — принято.
+    // The counterpart: everything long is named: accepted.
     expect(() =>
       sagaTablesSql({
         instances: 'saga_instances',

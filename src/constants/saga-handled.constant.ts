@@ -1,13 +1,13 @@
 import { deepFreeze } from '../deep-freeze';
 
 /**
- * Итог обработки одного сообщения саги:
- * - `applied` — шаг (или компенсация) выполнен или ответ применён, сага сдвинулась;
- * - `failure-recorded` — шаг отказал: записан повтор или начаты компенсации;
- * - `dispatched` — команда удалённому участнику записана в outbox;
- * - `duplicate` — сообщение уже обработано (inbox): повторная доставка;
- * - `stale` — экземпляр ждёт другого (шаг сдвинулся, попытка сменилась,
- *   сага завершена): сообщение ничего не меняет.
+ * The outcome of handling one saga message:
+ * - `applied`: a step (or a compensation) was executed or a reply applied, the saga moved;
+ * - `failure-recorded`: a step failed: a retry was recorded or compensations started;
+ * - `dispatched`: a command to a remote participant was written to the outbox;
+ * - `duplicate`: the message was already handled (inbox): a redelivery;
+ * - `stale`: the instance waits for something else (the step moved, the attempt changed,
+ *   the saga finished): the message changes nothing.
  */
 export const SAGA_HANDLED = {
   applied: 'applied',

@@ -3,7 +3,7 @@
 [![npm](https://img.shields.io/npm/v/@hoshinotatsuya/pg-saga.svg)](https://www.npmjs.com/package/@hoshinotatsuya/pg-saga)
 [![CI](https://github.com/HoshinoTatsuya/pg-saga/actions/workflows/ci.yml/badge.svg)](https://github.com/HoshinoTatsuya/pg-saga/actions/workflows/ci.yml)
 
-[Русская версия](README.ru.md) · [Changelog](CHANGELOG.md)
+[Russian version](README.ru.md) · [Changelog](CHANGELOG.md)
 
 Saga orchestration on plain PostgreSQL, on top of the transactional outbox of
 [`@hoshinotatsuya/outbox`](https://www.npmjs.com/package/@hoshinotatsuya/outbox). No external cluster, no new

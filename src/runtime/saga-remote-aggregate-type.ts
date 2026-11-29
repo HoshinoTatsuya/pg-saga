@@ -2,20 +2,20 @@ import { SAGA_AGGREGATE_TYPE } from '../constants/saga-aggregate-type.constant';
 import type { SagaRemoteCommand } from '../types/saga-remote-command.type';
 
 /**
- * `aggregate_type` команды удалённому участнику (`aggregate_id` — id
- * экземпляра). FIFO outbox по агрегату держит событие, пока не ушло
- * предыдущее того же агрегата, поэтому агрегат — ПАРА «участник, экземпляр»:
+ * The `aggregate_type` of a command to a remote participant (`aggregate_id` is the
+ * instance id). The outbox FIFO per aggregate holds an event until the previous one
+ * of the same aggregate has been sent, so the aggregate is the PAIR "participant, instance":
  *
- * - по умолчанию участник — шаг: `saga-remote:<номер шага>`. Выполнение и
- *   компенсация шага уходят одному участнику и идут по порядку (возврат не
- *   обгоняет списание, повтор — прежнюю попытку), а команда лежащему участнику
- *   одного шага не держит компенсацию у живого участника другого. Команды
- *   разных шагов порядка через outbox не требуют: следующий шаг уходит только
- *   после ответа на предыдущий, компенсация нижнего — после компенсации
- *   верхнего. Тип события выполнения для этого не годится: у компенсации свой;
- * - свой `aggregateType` команды — участник, названный вызывающим: все команды
- *   экземпляра с этим типом идут одной очередью. Разным участникам — разные
- *   типы, а выполнению и компенсации одного шага — один.
+ * - by default the participant is the step: `saga-remote:<step number>`. The execution and
+ *   the compensation of a step go to one participant and go in order (a refund does not
+ *   overtake a charge, a retry does not overtake the earlier attempt), and a command to a participant
+ *   of one step that is down does not hold up a compensation at a live participant of another. Commands
+ *   of different steps do not need ordering through the outbox: the next step goes only
+ *   after the reply to the previous one, the compensation of a lower one after the compensation of an
+ *   upper one. The execution event type does not fit for this: the compensation has its own;
+ * - an own `aggregateType` of a command is a participant named by the caller: all commands
+ *   of the instance with this type go in one queue. Different participants need different
+ *   types, and the execution and compensation of one step need one.
  */
 export const sagaRemoteAggregateType = (
   remote: Pick<SagaRemoteCommand, 'aggregateType'>,

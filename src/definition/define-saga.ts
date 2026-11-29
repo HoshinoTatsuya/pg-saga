@@ -3,10 +3,10 @@ import { sagaName } from '../config/config-name';
 import { SagaBuilder } from './saga-builder';
 
 /**
- * Начать определение саги. `Input` — вход (начальный контекст), `version` —
- * версия определения: меняйте её при любой правке состава или порядка шагов,
- * иначе летящие экземпляры получат отказ «определение разошлось» (это лучше,
- * чем доехать по чужим шагам).
+ * Start a saga definition. `Input` is the input (the initial context), `version` is
+ * the definition version: change it on any change to the set or order of steps,
+ * otherwise in-flight instances get a "the definition diverged" refusal (that is better
+ * than finishing on someone else's steps).
  *
  * ```ts
  * const order = defineSaga<{ orderId: string }>('order', { version: 1 })

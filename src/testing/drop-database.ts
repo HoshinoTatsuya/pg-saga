@@ -1,17 +1,17 @@
 import type { Client } from 'pg';
 
 /**
- * Удаление базы набора после того, как её пулы закрыты.
+ * Dropping the suite database after its pools are closed.
  *
- * `pool.end()` из pg-pool резолвится, когда клиенты сняты с учёта пула, а не
- * когда закрыты их сокеты: бэкенд ещё жив, и на клиенте висит обработчик
- * 'error' пула. `DROP DATABASE … WITH (FORCE)` в это окно обрывает бэкенд
- * (57P01), пул передаёт ошибку в своё 'error' без слушателя — и падает процесс
- * jest посреди чужого теста. Замер на Postgres 15: 54 из 60 циклов
- * «end → DROP FORCE» падали без ожидания, 0 из 60 — с ним.
+ * `pool.end()` from pg-pool resolves when the clients are removed from the pool's accounting, not
+ * when their sockets are closed: the backend is still alive, and the pool's 'error' handler
+ * still hangs on the client. `DROP DATABASE … WITH (FORCE)` in this window breaks the backend
+ * (57P01), the pool passes the error to its 'error' without a listener, and the jest process
+ * crashes in the middle of someone else's test. Measured on Postgres 15: 54 of 60 cycles
+ * "end → DROP FORCE" crashed without waiting, 0 of 60 with it.
  *
- * Поэтому сначала ждём, пока у базы не останется клиентских бэкендов;
- * FORCE остаётся для соединений, которые действительно никто не закрыл.
+ * So first we wait until the database has no client backends left;
+ * FORCE remains for connections that nobody really closed.
  */
 export const dropDatabase = async (admin: Client, name: string, waitMs = 2000): Promise<void> => {
   const until = Date.now() + waitMs;

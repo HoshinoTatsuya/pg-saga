@@ -23,7 +23,7 @@ import {
 } from '../testing/saga-test-database';
 import type { SagaCommandMeta } from '../types/saga-command-meta.type';
 
-/** Определение с шагами по именам: эффект — имя шага. */
+/** A definition with steps by name: the effect is the step name. */
 const sagaOf = (version: number, steps: readonly string[]) => {
   let builder = defineSaga<{ orderId: string }>('versioned', { version });
   for (const name of steps) {
@@ -37,11 +37,11 @@ const sagaOf = (version: number, steps: readonly string[]) => {
 };
 
 /**
- * Экземпляр доезжает по версии, с которой начат. Процесс без этой версии (или
- * с разошедшимися шагами под той же версией) экземпляр не трогает и отказывает
- * доставке с причиной — outbox повторит её там, где версия есть.
+ * An instance finishes by the version it was started with. A process without this version (or
+ * with diverged steps under the same version) does not touch the instance and fails
+ * the delivery with a reason: the outbox retries it where the version exists.
  */
-describeDb('SagaOrchestrator: версии определения', () => {
+describeDb('SagaOrchestrator: definition versions', () => {
   let database: TestDatabase;
   let clock: TestClock;
   let unavailable: string[];
@@ -67,7 +67,7 @@ describeDb('SagaOrchestrator: версии определения', () => {
     },
   };
 
-  it('вид шага сменили без новой версии (удалённый → локальный): ответ участника — явная причина и метрика, а не безликий отказ', async () => {
+  it('the step kind was changed without a new version (remote → local): the participant reply gives an explicit reason and a metric, not a faceless failure', async () => {
     const remote = defineSaga<{ orderId: string }>('versioned', { version: 1 })
       .step('a', { execute: async () => undefined })
       .remoteStep('c', { command: () => ({ eventType: 'billing.charge', payload: {} }), timeoutMs: 60_000 })
@@ -82,7 +82,7 @@ describeDb('SagaOrchestrator: версии определения', () => {
     );
     const meta = rows[0]?.payload.sagaCommand;
     if (meta === undefined) {
-      throw new Error('команда участнику не записана');
+      throw new Error('the command to the participant was not written');
     }
 
     const local = sagaOf(1, ['a', 'c']);
@@ -90,10 +90,10 @@ describeDb('SagaOrchestrator: версии определения', () => {
     const refused = await rejectionOf(changed.orchestrator.handleReply(sagaReplyOf(meta, { ok: true })));
 
     expect(refused).toBeInstanceOf(SagaDefinitionUnavailableError);
-    expect(unavailable).toEqual([expect.stringContaining('вид шага сменили без новой версии')]);
+    expect(unavailable).toEqual([expect.stringContaining('the step kind was changed without a new version')]);
   });
 
-  it('новая версия кода не ломает летящий экземпляр: без v1 — отказ доставки и экземпляр не тронут; с v1 — доезжает по v1', async () => {
+  it('a new code version does not break an in-flight instance: without v1 the delivery fails and the instance is untouched; with v1 it finishes by v1', async () => {
     const v1 = sagaOf(1, ['a', 'b', 'c']);
     const old = createReplica({ pool: database.pool, clock, definitions: [v1] });
     await old.start(v1, 'v-1', { orderId: '1' });
@@ -107,8 +107,8 @@ describeDb('SagaOrchestrator: версии определения', () => {
     const refused = await rejectionOf(fresh.orchestrator.handle('saga.command', rows[0]?.payload));
 
     expect(refused).toBeInstanceOf(SagaDefinitionUnavailableError);
-    expect(String(refused)).toContain('версия не зарегистрирована в этом процессе (есть: 2)');
-    expect(unavailable).toEqual([expect.stringMatching(/^versioned@1: версия не зарегистрирована/)]);
+    expect(String(refused)).toContain('the version is not registered in this process (present: 2)');
+    expect(unavailable).toEqual([expect.stringMatching(/^versioned@1: the version is not registered/)]);
     const untouched = await instanceOf(fresh, 'v-1');
     expect({ status: untouched.status, step: untouched.steps[untouched.stepIndex] }).toEqual({
       status: SAGA_STATUS.running,
@@ -136,7 +136,7 @@ describeDb('SagaOrchestrator: версии определения', () => {
     ]);
   });
 
-  it('шаги поменяли без смены версии — явный отказ «разошлись», экземпляр не двигается по чужим шагам', async () => {
+  it('the steps were changed without changing the version: an explicit "diverged" refusal, the instance does not move along foreign steps', async () => {
     const v1 = sagaOf(1, ['a', 'b', 'c']);
     const old = createReplica({ pool: database.pool, clock, definitions: [v1] });
     await old.start(v1, 'v-3', { orderId: '3' });
@@ -147,16 +147,16 @@ describeDb('SagaOrchestrator: версии определения', () => {
     await fresh.relay.runOnce();
 
     expect(unavailable).toEqual([
-      'versioned@1: шаги определения [a, b2, c] разошлись с записанными в экземпляре v-3 [a, b, c] — правка шагов требует новой версии',
+      'versioned@1: the definition steps [a, b2, c] diverged from those recorded in instance v-3 [a, b, c]: changing the steps requires a new version',
     ]);
     expect(await effectsOf(database.pool, 'v-3')).toEqual(['a:execute']);
     const { rows } = await database.pool.query<{ status: string; last_error: string }>(
       `SELECT status, last_error FROM ${TEST_TABLES.outbox} WHERE event_type = 'saga.command' AND status <> 'published'`,
     );
-    expect(rows).toEqual([{ status: 'pending', last_error: expect.stringContaining('разошлись') }]);
+    expect(rows).toEqual([{ status: 'pending', last_error: expect.stringContaining('diverged') }]);
   });
 
-  it('конечному экземпляру определение не нужно: сообщение старой версии после завершения — stale, а не отказ', async () => {
+  it('a finished instance needs no definition: a message of an old version after completion is stale, not a refusal', async () => {
     const v1 = sagaOf(1, ['a']);
     const old = createReplica({ pool: database.pool, clock, definitions: [v1] });
     await old.start(v1, 'v-4', { orderId: '4' });
