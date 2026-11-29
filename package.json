@@ -87,7 +87,7 @@
   },
   "devDependencies": {
     "@biomejs/biome": "2.5.12",
-    "@hoshinotatsuya/arch-gates": "^0.12.2",
+    "@hoshinotatsuya/arch-gates": "^0.13.0",
     "@hoshinotatsuya/fault-kit": "^0.3.1",
     "@hoshinotatsuya/jest-groups": "^0.7.2",
     "@hoshinotatsuya/outbox": "0.8.1",
