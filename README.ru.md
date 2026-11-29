@@ -29,7 +29,7 @@ pnpm add @hoshinotatsuya/pg-saga @hoshinotatsuya/outbox @hoshinotatsuya/pg-runti
 pnpm add -D @types/pg   # необязательно, для TypeScript
 ```
 
-Peer-зависимости (точные диапазоны — `peerDependencies` в `package.json`): `@hoshinotatsuya/outbox` `^0.6.0 || ^0.7.0 || ^0.8.0`, `@hoshinotatsuya/pg-runtime` `^0.7.1 || ^0.8.0 || ^0.9.0`, `drizzle-orm` `>=0.45.2 <0.46`, `pg` `^8.18.0`, `@types/pg` `>=8.15.0` (необязательна). Node.js ≥ 24, PostgreSQL 15–18.
+Peer-зависимости (точные диапазоны — `peerDependencies` в `package.json`): `@hoshinotatsuya/outbox` `^0.6.0 || ^0.7.0 || ^0.8.0 || ^0.9.0`, `@hoshinotatsuya/pg-runtime` `^0.7.1 || ^0.8.0 || ^0.9.0 || ^0.10.0`, `drizzle-orm` `>=0.45.2 <0.46 || >=1.0.0-rc.6 <2` ([обе линии](#drizzle-orm-045-и-10)), `pg` `^8.18.0`, `@types/pg` `>=8.15.0` (необязательна). Node.js ≥ 24, PostgreSQL 15–18.
 
 Все примеры кода ниже — файлы каталога [`examples/`](examples): `pnpm typecheck` проверяет их против исходников пакета и сверяет, что README цитирует их дословно.
 
@@ -67,10 +67,11 @@ export const migrationSql = [
 export const orderSaga = defineSaga<{ orderId: string }>('order', { version: 1 })
   .step('reserve', {
     execute: async ({ tx, context }) => {
-      const { rows } = await tx.execute(
+      const result = await tx.execute(
         sql`INSERT INTO reservations (order_id) VALUES (${context.orderId}) RETURNING id`,
       );
-      const [row] = rows as ReadonlyArray<{ id: number }>;
+      // One statement gives one result; drizzle-orm 1.0 types the raw answer as one result or a list.
+      const [row] = ('rows' in result ? result.rows : []) as ReadonlyArray<{ id: number }>;
       if (row === undefined) {
         throw new Error('reservation was not inserted');
       }
@@ -94,7 +95,7 @@ export const orderSaga = defineSaga<{ orderId: string }>('order', { version: 1 }
 
 // 3. Wiring: one outbox store, the orchestrator, the outbox handlers and a relay over the SAME store.
 export const startSagaRuntime = (pool: Pool) => {
-  const db = drizzle(pool);
+  const db = drizzle({ client: pool });
   const outbox = new OutboxStore(db, { table: 'app_outbox' });
   const orchestrator = new SagaOrchestrator({
     db,
@@ -376,15 +377,29 @@ CLI: `saga-stuck <list|show|retry|resolve|stats|prune> --instances <т> --journa
 - чтение времени при `DateStyle`, отличном от ISO (разбор — текста Postgres в формате ISO: так его отдаёт сервер по умолчанию);
 - сверку `deps.outbox` с базой саги: outbox обязан быть той же базы (иначе команда ручного повтора уйдёт мимо).
 
+## drizzle-orm 0.45 и 1.0
+
+| | drizzle-orm 0.45 (`>=0.45.2 <0.46`) | drizzle-orm 1.0 (`>=1.0.0-rc.6 <2`) |
+|---|---|---|
+| `@hoshinotatsuya/outbox`, `@hoshinotatsuya/pg-runtime` | любая поддерживаемая линия | outbox 0.9.0+ и pg-runtime 0.10.0+ (их первые выпуски с drizzle-orm 1.0 в диапазоне peer) |
+| как построить базу | `drizzle({ client: pool })` (и `drizzle(pool)`) | только `drizzle({ client: pool })`: `drizzle(pool)` читает пул как объект настроек и строит новый пул с настройками по умолчанию (проверено в `@hoshinotatsuya/pg-runtime`) |
+| `tx.execute(sql)` в шаге | с outbox 0.9 ответ типизирован как один результат или список (`OutboxExecutor` из outbox, так drizzle-orm 1.0 типизирует ответы node-postgres); один оператор во время выполнения даёт один результат на обеих линиях, см. `examples/quick-start.ts` | то же |
+| `defineSagaTables` | типы таблиц строятся из функций вашего drizzle-orm, поэтому один набор деклараций годится для обеих линий; имена колонок в типе — `string` | то же; проверяется компиляцией потребителя против публикуемых деклараций на каждой линии (`scripts/check-public-types.sh`) |
+| формат модулей drizzle-orm | CommonJS и ESM | только ESM: этот CommonJS-пакет загружает его через `require` ES-модуля (Node.js 24); настройка jest (CommonJS) обязана преобразовывать файлы drizzle-orm, как это делает [`jest.drizzle-1.config.js`](jest.drizzle-1.config.js) |
+| что проверено здесь | полный набор, typecheck, публикуемые декларации, матрица потребителей | полный набор (второй прогон `pnpm test`), typecheck, публикуемые декларации |
+
+API и поведение пакета на обеих линиях одинаковые; `sagaTablesSql` и `sagaUpgradeSql` от линии не зависят.
+
 ## Проверка
 
-`pnpm test` поднимает postgres:17 в docker (`PG_TEST_IMAGE` — другой образ); база каждого набора — под ролью БЕЗ суперправ (проверяется фикстурой), релей — настоящий `OutboxRelay` с управляемыми часами. Набор проходит на Postgres 15, 16, 17, 18 и через PgBouncer в transaction mode (`PG_TEST_URL` — адрес пулера). Поддерживаемые версии — Postgres 15+. `pnpm test:consumers` — собранный пакет в проектах commonjs, node16, nodenext, bundler+ESM, nodenext+ESM (tsc, ts-jest, загрузка входа).
+`pnpm test` прогоняет набор дважды, один прогон за другим: против drizzle-orm 0.45 (корневая devDependency) и против 1.0 (пакет рабочего пространства `test-deps/drizzle-1`, `jest.drizzle-1.config.js`); `src/drizzle-line.drizzle-045.spec.ts` и `test-deps/drizzle-1/specs/drizzle-line.drizzle-1.db.spec.ts` доказывают, что каждый прогон загружает свою линию, в том числе внутри `@hoshinotatsuya/outbox` и `@hoshinotatsuya/pg-runtime`. `pnpm test` поднимает postgres:17 в docker (`PG_TEST_IMAGE` — другой образ); база каждого набора — под ролью БЕЗ суперправ (проверяется фикстурой), релей — настоящий `OutboxRelay` с управляемыми часами. Набор проходит на Postgres 15, 16, 17, 18 и через PgBouncer в transaction mode (`PG_TEST_URL` — адрес пулера). Поддерживаемые версии — Postgres 15+. `pnpm test:consumers` — собранный пакет в проектах commonjs, node16, nodenext, bundler+ESM, nodenext+ESM (tsc, ts-jest, загрузка входа).
 
 ```sh
 pnpm install
-pnpm typecheck        # исходники, примеры и дословность примеров в README
+pnpm typecheck        # исходники, примеры и дословность примеров в README; против drizzle-orm 0.45 и 1.0
 pnpm lint
-pnpm test             # нужен Docker: поднимает postgres:17-alpine на свободном порту
+pnpm test             # нужен Docker: поднимает postgres:17-alpine на свободном порту;
+                      # набор против drizzle-orm 0.45, затем против 1.0
 pnpm test:consumers   # собранный пакет в одноразовых проектах commonjs/node16/nodenext/ESM
 pnpm build
 ```

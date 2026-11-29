@@ -8,7 +8,7 @@ import type { SagaTransactionRunner } from './saga-transaction-runner.type';
 
 /** Orchestrator dependencies. */
 export interface SagaOrchestratorDeps {
-  /** A drizzle database over a pool (`drizzle(pool)`): reading and, without `transaction`, own transactions. */
+  /** A drizzle database over a pool (`drizzle({ client: pool })`): reading and, without `transaction`, own transactions. */
   readonly db: OutboxExecutor;
   /**
    * The outbox store of the same database: commands, timers and replies are written to it. Its

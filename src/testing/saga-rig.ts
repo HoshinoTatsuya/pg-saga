@@ -73,7 +73,7 @@ export interface ReplicaOptions {
 
 export const createReplica = (options: ReplicaOptions): SagaReplica => {
   const { pool, clock } = options;
-  const db = drizzle(pool);
+  const db = drizzle({ client: pool });
   const outbox = new OutboxStore(db, {
     table: options.outboxTable ?? TEST_TABLES.outbox,
     backoffBaseMs: 1_000,

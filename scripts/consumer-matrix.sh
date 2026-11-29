@@ -97,8 +97,8 @@ run_case() {
   "type": "${type}",
   "dependencies": {
     "@hoshinotatsuya/pg-saga": "file:${TARBALL}",
-    "@hoshinotatsuya/outbox": "0.8.1",
-    "@hoshinotatsuya/pg-runtime": "0.9.1",
+    "@hoshinotatsuya/outbox": "0.9.0",
+    "@hoshinotatsuya/pg-runtime": "0.10.0",
     "drizzle-orm": "0.45.2",
     "pg": "8.21.0"
   },
@@ -181,7 +181,7 @@ run_case nodenext-esm nodenext nodenext module tsc-only
 
 # npm without peer-relaxing flags: the package installs next to project-scope 0.2.1 and
 # pg-runtime 0.7.1 on the latest drizzle-orm/pg, and the entry loads at runtime,
-# with all the supported outbox lines (peer `^0.6.0 || ^0.7.0 || ^0.8.0`).
+# with all the supported outbox lines (peer `^0.6.0 || ^0.7.0 || ^0.8.0 || ^0.9.0`).
 npm_family_case() {
   local outbox="$1" runtime="$2" neighbour="$3"
   local label="npm-family-outbox-${outbox}-runtime-${runtime}"
@@ -213,11 +213,12 @@ JSON
     echo "${label}: runtime with pg-runtime ${runtime} is RED"; head -5 "${dir}/runtime.log"; failures=$((failures + 1))
   fi
 }
-# Only the latest lines are publicly released (outbox 0.8, pg-runtime 0.9, project-scope 0.3):
+# Only the latest lines are publicly released (outbox 0.8 and 0.9, pg-runtime 0.9 and 0.10, project-scope 0.3):
 # the earlier ones (outbox 0.6/0.7, pg-runtime 0.7/0.8) were not published on npmjs.com, their compatibility
 # was checked before publishing and is not repeated in the public CI: there is nothing to install.
 npm_family_case 0.8.1 0.9.1 '"@hoshinotatsuya/project-scope": "0.3.2",'
 npm_family_case 0.8.1 0.9.1 ''
+npm_family_case 0.9.0 0.10.0 ''
 
 if [[ "${failures}" -gt 0 ]]; then
   echo "consumer matrix: ${failures} red"

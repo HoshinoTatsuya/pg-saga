@@ -43,9 +43,9 @@ Peer dependencies (see `peerDependencies` in `package.json` for the exact ranges
 
 | Peer | Range | Why |
 |---|---|---|
-| `@hoshinotatsuya/outbox` | `^0.6.0 \|\| ^0.7.0 \|\| ^0.8.0` | outbox store, inbox, relay, handlers |
-| `@hoshinotatsuya/pg-runtime` | `^0.7.1 \|\| ^0.8.0 \|\| ^0.9.0` | `transactionKeepingFailure` behind `sagaTransactionRunner` |
-| `drizzle-orm` | `>=0.45.2 <0.46` | database handle (`drizzle(pool)`), table schema for drizzle-kit |
+| `@hoshinotatsuya/outbox` | `^0.6.0 \|\| ^0.7.0 \|\| ^0.8.0 \|\| ^0.9.0` (0.9.0 for drizzle-orm 1.0) | outbox store, inbox, relay, handlers |
+| `@hoshinotatsuya/pg-runtime` | `^0.7.1 \|\| ^0.8.0 \|\| ^0.9.0 \|\| ^0.10.0` (0.10.0 for drizzle-orm 1.0) | `transactionKeepingFailure` behind `sagaTransactionRunner` |
+| `drizzle-orm` | `>=0.45.2 <0.46 \|\| >=1.0.0-rc.6 <2` ([both lines](#drizzle-orm-045-and-10)) | database handle (`drizzle({ client: pool })`), table schema for drizzle-kit |
 | `pg` | `^8.18.0` | driver |
 | `@types/pg` | `>=8.15.0` (optional) | types |
 
@@ -87,10 +87,11 @@ export const migrationSql = [
 export const orderSaga = defineSaga<{ orderId: string }>('order', { version: 1 })
   .step('reserve', {
     execute: async ({ tx, context }) => {
-      const { rows } = await tx.execute(
+      const result = await tx.execute(
         sql`INSERT INTO reservations (order_id) VALUES (${context.orderId}) RETURNING id`,
       );
-      const [row] = rows as ReadonlyArray<{ id: number }>;
+      // One statement gives one result; drizzle-orm 1.0 types the raw answer as one result or a list.
+      const [row] = ('rows' in result ? result.rows : []) as ReadonlyArray<{ id: number }>;
       if (row === undefined) {
         throw new Error('reservation was not inserted');
       }
@@ -114,7 +115,7 @@ export const orderSaga = defineSaga<{ orderId: string }>('order', { version: 1 }
 
 // 3. Wiring: one outbox store, the orchestrator, the outbox handlers and a relay over the SAME store.
 export const startSagaRuntime = (pool: Pool) => {
-  const db = drizzle(pool);
+  const db = drizzle({ client: pool });
   const outbox = new OutboxStore(db, { table: 'app_outbox' });
   const orchestrator = new SagaOrchestrator({
     db,
@@ -251,7 +252,7 @@ new SagaOrchestrator(deps: SagaOrchestratorDeps)
 
 | Option | Default | Meaning |
 |---|---|---|
-| `db` | — | drizzle database over a `pg` pool (`drizzle(pool)`) |
+| `db` | — | drizzle database over a `pg` pool (`drizzle({ client: pool })`) |
 | `outbox` | — | `OutboxStore` of the same database; its `config.deliveryTimeoutMs` is the relay's delivery ceiling |
 | `inbox` | — | `OutboxInbox` of the same database |
 | `tables` | — | `{ instances, journal, schema? }` |
@@ -477,23 +478,43 @@ The package fails closed:
 
 ## Compatibility
 
+### drizzle-orm 0.45 and 1.0
+
+| | drizzle-orm 0.45 (`>=0.45.2 <0.46`) | drizzle-orm 1.0 (`>=1.0.0-rc.6 <2`) |
+|---|---|---|
+| `@hoshinotatsuya/outbox`, `@hoshinotatsuya/pg-runtime` | any supported line | outbox 0.9.0+ and pg-runtime 0.10.0+ (their first releases with drizzle-orm 1.0 in the peer range) |
+| building the database | `drizzle({ client: pool })` (also `drizzle(pool)`) | `drizzle({ client: pool })` only: `drizzle(pool)` reads the pool as a config object and builds a new pool from default settings (tested in `@hoshinotatsuya/pg-runtime`) |
+| `tx.execute(sql)` in a step | with outbox 0.9 the answer is typed as one result or a list (outbox's `OutboxExecutor`, as drizzle-orm 1.0 types node-postgres answers); one statement gives one result at runtime on both lines, see `examples/quick-start.ts` | the same |
+| `defineSagaTables` | the table types come from your drizzle-orm's own functions, so one set of declarations serves both lines; column names are `string` in the type | the same; checked by compiling a consumer against the published declarations on each line (`scripts/check-public-types.sh`) |
+| module format of drizzle-orm | CommonJS and ESM | ESM only: this CommonJS package loads it with `require` of an ES module (Node.js 24); a jest (CommonJS) setup must transform drizzle-orm's files, as [`jest.drizzle-1.config.js`](jest.drizzle-1.config.js) does |
+| checked here | the full suite, typecheck, the published declarations, the consumer matrix | the full suite (a second run of `pnpm test`), typecheck, the published declarations |
+
+The API and the behaviour of this package are the same on both lines; `sagaTablesSql` and `sagaUpgradeSql` do not
+depend on the line.
+
+### Versions
+
 - Node.js ≥ 24.
 - PostgreSQL 15, 16, 17, 18 (the full suite runs on each); also behind PgBouncer in transaction mode.
-- `drizzle-orm` 0.45.x, `pg` 8.18+, TypeScript 5.9+.
+- `drizzle-orm` 0.45.x or 1.0 ([table above](#drizzle-orm-045-and-10)), `pg` 8.18+, TypeScript 5.9+.
 
 ## Testing and development
 
 ```sh
 pnpm install
-pnpm typecheck        # sources, examples, and README examples verbatim
+pnpm typecheck        # sources, examples, README examples verbatim; against drizzle-orm 0.45 and 1.0
 pnpm lint
-pnpm test             # needs Docker: starts postgres:17-alpine on a random port
+pnpm test             # needs Docker: starts postgres:17-alpine on a random port;
+                      # the suite against drizzle-orm 0.45, then against 1.0
 pnpm test:consumers   # packs the build and installs it into throwaway commonjs/node16/nodenext/ESM projects
 pnpm build
 ```
 
 `pnpm test` runs Jest through `jest-groups`: groups of at most 300 tests, one after another, at most 2 workers
-each — the suite never saturates the machine. Set `PG_TEST_URL` to use an existing server (CI does) and
+each — the suite never saturates the machine. It runs twice, one run after the other: against drizzle-orm 0.45
+(the root devDependency) and against 1.0 (the workspace package `test-deps/drizzle-1`, `jest.drizzle-1.config.js`);
+`src/drizzle-line.drizzle-045.spec.ts` and `test-deps/drizzle-1/specs/drizzle-line.drizzle-1.db.spec.ts` prove that
+each run loads its line, including inside `@hoshinotatsuya/outbox` and `@hoshinotatsuya/pg-runtime`. Set `PG_TEST_URL` to use an existing server (CI does) and
 `PG_TEST_IMAGE` for another image (`postgres:15-alpine` … `postgres:18-alpine`). Each suite runs under a role
 **without** superuser rights, with a real outbox relay driven by a controlled clock.
 

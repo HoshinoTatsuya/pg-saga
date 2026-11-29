@@ -9,6 +9,7 @@ import {
   TEST_TABLES,
   type TestDatabase,
 } from '../testing/saga-test-database';
+import { sagaQuery } from './saga-query';
 import { SagaStore } from './saga-store';
 
 /** The plan nodes (EXPLAIN FORMAT JSON) in depth. */
@@ -55,7 +56,7 @@ describeDb('SagaStore: the plan of the stalled queries', () => {
       plans,
       db: {
         execute: async (query: SQL) => {
-          const result = await database.db.execute(sql`EXPLAIN (FORMAT JSON) ${query}`);
+          const result = await sagaQuery(database.db, sql`EXPLAIN (FORMAT JSON) ${query}`);
           const [row] = result.rows as Array<{ 'QUERY PLAN': Array<{ Plan: Record<string, unknown> }> }>;
           plans.push(row?.['QUERY PLAN'][0]?.Plan ?? {});
           return { rows: [], rowCount: 0 };

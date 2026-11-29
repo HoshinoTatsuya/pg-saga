@@ -40,7 +40,7 @@ export const sagaTransactionRunner = (
   if (typeof (db as { $client?: unknown } | null)?.$client !== 'object') {
     throw new SagaConfigError(
       'db',
-      'the saga own transaction needs a pg pool (drizzle(pool)); otherwise pass deps.transaction',
+      'the saga own transaction needs a pg pool (drizzle({ client: pool })); otherwise pass deps.transaction',
     );
   }
   const lockTimeoutMs = integer('lockTimeoutMs', options.lockTimeoutMs ?? SAGA_DEFAULTS.lockTimeoutMs, 1);

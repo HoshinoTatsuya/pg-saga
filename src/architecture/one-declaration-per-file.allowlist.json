@@ -1,4 +1,8 @@
 {
+  "src/schema/saga-instance-columns.type.ts": {
+    "count": 2,
+    "reason": "jsonbBuilder is a declare-only value (nothing at runtime) that exists only so SagaInstanceColumns can pass type arguments to the generic $type method through an instantiation expression"
+  },
   "src/testing/billing-participant.ts": {
     "count": 5,
     "reason": "a suite fixture (a remote step participant and its saga): not part of the build (tsconfig.build excludes testing), read as a whole next to the specs"

@@ -179,11 +179,11 @@ importers:
         specifier: ^0.7.2
         version: 0.7.3(@typescript/typescript6@6.0.2)(typescript@5.9.3)
       '@hoshinotatsuya/outbox':
-        specifier: 0.8.1
-        version: 0.8.1(@types/pg@8.23.1)(drizzle-orm@0.45.2(@types/pg@8.23.1)(pg@8.18.0))(pg@8.18.0)
+        specifier: 0.9.0
+        version: 0.9.0(@types/pg@8.23.1)(drizzle-orm@0.45.2(@types/pg@8.23.1)(pg@8.18.0))(pg@8.18.0)
       '@hoshinotatsuya/pg-runtime':
-        specifier: 0.9.1
-        version: 0.9.1(@types/pg@8.23.1)(drizzle-orm@0.45.2(@types/pg@8.23.1)(pg@8.18.0))(pg@8.18.0)
+        specifier: 0.10.0
+        version: 0.10.0(@types/pg@8.23.1)(drizzle-orm@0.45.2(@types/pg@8.23.1)(pg@8.18.0))(pg@8.18.0)
       '@types/jest':
         specifier: 30.0.0
         version: 30.0.0
@@ -211,6 +211,18 @@ importers:
       typescript:
         specifier: 5.9.3
         version: 5.9.3
+
+  test-deps/drizzle-1:
+    devDependencies:
+      '@types/pg':
+        specifier: 8.23.1
+        version: 8.23.1
+      drizzle-orm:
+        specifier: 1.0.0-rc.6
+        version: 1.0.0-rc.6(@sinclair/typebox@0.34.52)(@types/pg@8.23.1)(pg@8.18.0)
+      pg:
+        specifier: 8.18.0
+        version: 8.18.0
 
 packages:
 
@@ -475,24 +487,24 @@ packages:
     resolution: {integrity: sha512-UJ3GlPOMU7bmR5GkZ3/t6RykJDbX7C2Y2KLg0m1OQ0w8qoOEpGcLwz/8Fogx3+3RRIMZmlKOXaDWSupVK7zP4g==}
     engines: {node: '>=24.0.0'}
 
-  '@hoshinotatsuya/outbox@0.8.1':
-    resolution: {integrity: sha512-I9dtmZcQkFNY5HUtUvkSLxcqz92Xdcdwg2Mpl6MmYXQcU1FxNcWdgb+ONM9RxihLy+mK4G9hCiUaIYrbm27wKA==}
+  '@hoshinotatsuya/outbox@0.9.0':
+    resolution: {integrity: sha512-YPSTKEGlu3OZipcvC4z5mgCIVhvIqsHUnKLfV2KSxpPBD318PofWF1Uhea+dsHi/JQot8HBdeVT3zgaxvIRnjw==}
     engines: {node: '>=24.0.0'}
     hasBin: true
     peerDependencies:
       '@types/pg': '>=8.15.0'
-      drizzle-orm: '>=0.45.2 <0.46'
+      drizzle-orm: '>=0.45.2 <0.46 || >=1.0.0-rc.6 <2'
       pg: ^8.18.0
     peerDependenciesMeta:
       '@types/pg':
         optional: true
 
-  '@hoshinotatsuya/pg-runtime@0.9.1':
-    resolution: {integrity: sha512-rf4j22xQ4qMgv+wBwWQx3RhLWMIguI9MKChFZOmhlymMQxzbABufUHDTRLZvbe1wnFVqs0oIQ0alrrRFVYqG+g==}
+  '@hoshinotatsuya/pg-runtime@0.10.0':
+    resolution: {integrity: sha512-N3ByJcFFIJcNd1neCebkPsUNHdFWDf4UqFw11S5h2pVuVrsd3BiCTOzAiH7JoEWEfObaVXI+bvzhOJeceqIi3Q==}
     engines: {node: '>=24.0.0'}
     peerDependencies:
       '@types/pg': '>=8.15.0'
-      drizzle-orm: '>=0.45.2 <0.46'
+      drizzle-orm: '>=0.45.2 <0.46 || >=1.0.0-rc.6 <2'
       pg: ^8.18.0
     peerDependenciesMeta:
       '@types/pg':
@@ -1210,6 +1222,156 @@ packages:
       sql.js:
         optional: true
       sqlite3:
+        optional: true
+
+  drizzle-orm@1.0.0-rc.6:
+    resolution: {integrity: sha512-z/2UDIuD/IbA862MbficiLc0BZodaWoXqSrv3Opdi1k0lx5oK4iX+rayJ1RwHbwFvvDGJpVP2mTYwxefar1xEg==}
+    engines: {node: ^20.19.0 || >=22.12.0}
+    peerDependencies:
+      '@aws-sdk/client-rds-data': '>=3'
+      '@aws/aurora-dsql-node-postgres-connector': '>=0.1.9'
+      '@aws/aurora-dsql-postgresjs-connector': '>=0.3.0'
+      '@cloudflare/workers-types': '>=4'
+      '@effect/sql-d1': '>=4.0.0'
+      '@effect/sql-libsql': '>=4.0.0'
+      '@effect/sql-mysql2': '>=4.0.0'
+      '@effect/sql-pg': '>=4.0.0'
+      '@effect/sql-pglite': '>=4.0.0'
+      '@effect/sql-sqlite-bun': '>=4.0.0'
+      '@effect/sql-sqlite-do': '>=4.0.0'
+      '@effect/sql-sqlite-node': '>=4.0.0'
+      '@effect/sql-sqlite-wasm': '>=4.0.0'
+      '@electric-sql/pglite': '>=0.2.0'
+      '@libsql/client': '>=0.10.0'
+      '@libsql/client-wasm': '>=0.10.0'
+      '@neondatabase/serverless': '>=0.10.0'
+      '@op-engineering/op-sqlite': '>=17'
+      '@opentelemetry/api': ^1.4.1
+      '@planetscale/database': '>=1.13'
+      '@sinclair/typebox': '>=0.34.8'
+      '@sqlitecloud/drivers': '>=1.0.653'
+      '@tidbcloud/serverless': '*'
+      '@tursodatabase/database': '>=0.7.1'
+      '@tursodatabase/database-common': '>=0.7.1'
+      '@tursodatabase/database-wasm': '>=0.7.1'
+      '@tursodatabase/serverless': '>=1.4.0'
+      '@tursodatabase/sync': '>=0.7.1'
+      '@types/better-sqlite3': '*'
+      '@types/mssql': '>=9.1.11'
+      '@types/pg': '*'
+      '@types/sql.js': '*'
+      '@vercel/postgres': '>=0.8.0'
+      '@xata.io/client': '*'
+      arktype: '>=2.0.0'
+      better-sqlite3: '>=9.3.0'
+      bun-types: '*'
+      effect: '>=4.0.0'
+      expo-sqlite: '>=14.0.0'
+      mssql: '>=11.0.1'
+      mysql2: '>=2'
+      pg: '>=8'
+      postgres: '>=3'
+      sql.js: '>=1'
+      sqlite3: '>=5'
+      typebox: '>=1.2.0'
+      valibot: '>=1.0.0-beta.7'
+      zod: ^3.25.0 || ^4.0.0
+    peerDependenciesMeta:
+      '@aws-sdk/client-rds-data':
+        optional: true
+      '@aws/aurora-dsql-node-postgres-connector':
+        optional: true
+      '@aws/aurora-dsql-postgresjs-connector':
+        optional: true
+      '@cloudflare/workers-types':
+        optional: true
+      '@effect/sql-d1':
+        optional: true
+      '@effect/sql-libsql':
+        optional: true
+      '@effect/sql-mysql2':
+        optional: true
+      '@effect/sql-pg':
+        optional: true
+      '@effect/sql-pglite':
+        optional: true
+      '@effect/sql-sqlite-bun':
+        optional: true
+      '@effect/sql-sqlite-do':
+        optional: true
+      '@effect/sql-sqlite-node':
+        optional: true
+      '@effect/sql-sqlite-wasm':
+        optional: true
+      '@electric-sql/pglite':
+        optional: true
+      '@libsql/client':
+        optional: true
+      '@libsql/client-wasm':
+        optional: true
+      '@neondatabase/serverless':
+        optional: true
+      '@op-engineering/op-sqlite':
+        optional: true
+      '@opentelemetry/api':
+        optional: true
+      '@planetscale/database':
+        optional: true
+      '@sinclair/typebox':
+        optional: true
+      '@sqlitecloud/drivers':
+        optional: true
+      '@tidbcloud/serverless':
+        optional: true
+      '@tursodatabase/database':
+        optional: true
+      '@tursodatabase/database-common':
+        optional: true
+      '@tursodatabase/database-wasm':
+        optional: true
+      '@tursodatabase/serverless':
+        optional: true
+      '@tursodatabase/sync':
+        optional: true
+      '@types/better-sqlite3':
+        optional: true
+      '@types/mssql':
+        optional: true
+      '@types/pg':
+        optional: true
+      '@types/sql.js':
+        optional: true
+      '@vercel/postgres':
+        optional: true
+      '@xata.io/client':
+        optional: true
+      arktype:
+        optional: true
+      better-sqlite3:
+        optional: true
+      bun-types:
+        optional: true
+      effect:
+        optional: true
+      expo-sqlite:
+        optional: true
+      mssql:
+        optional: true
+      mysql2:
+        optional: true
+      pg:
+        optional: true
+      postgres:
+        optional: true
+      sql.js:
+        optional: true
+      sqlite3:
+        optional: true
+      typebox:
+        optional: true
+      valibot:
+        optional: true
+      zod:
         optional: true
 
   eastasianwidth@0.2.0:
@@ -2305,14 +2467,14 @@ snapshots:
 
   '@hoshinotatsuya/node-guard@0.4.2': {}
 
-  '@hoshinotatsuya/outbox@0.8.1(@types/pg@8.23.1)(drizzle-orm@0.45.2(@types/pg@8.23.1)(pg@8.18.0))(pg@8.18.0)':
+  '@hoshinotatsuya/outbox@0.9.0(@types/pg@8.23.1)(drizzle-orm@0.45.2(@types/pg@8.23.1)(pg@8.18.0))(pg@8.18.0)':
     dependencies:
       drizzle-orm: 0.45.2(@types/pg@8.23.1)(pg@8.18.0)
       pg: 8.18.0
     optionalDependencies:
       '@types/pg': 8.23.1
 
-  '@hoshinotatsuya/pg-runtime@0.9.1(@types/pg@8.23.1)(drizzle-orm@0.45.2(@types/pg@8.23.1)(pg@8.18.0))(pg@8.18.0)':
+  '@hoshinotatsuya/pg-runtime@0.10.0(@types/pg@8.23.1)(drizzle-orm@0.45.2(@types/pg@8.23.1)(pg@8.18.0))(pg@8.18.0)':
     dependencies:
       drizzle-orm: 0.45.2(@types/pg@8.23.1)(pg@8.18.0)
       pg: 8.18.0
@@ -3050,6 +3212,12 @@ snapshots:
 
   drizzle-orm@0.45.2(@types/pg@8.23.1)(pg@8.18.0):
     optionalDependencies:
+      '@types/pg': 8.23.1
+      pg: 8.18.0
+
+  drizzle-orm@1.0.0-rc.6(@sinclair/typebox@0.34.52)(@types/pg@8.23.1)(pg@8.18.0):
+    optionalDependencies:
+      '@sinclair/typebox': 0.34.52
       '@types/pg': 8.23.1
       pg: 8.18.0
 

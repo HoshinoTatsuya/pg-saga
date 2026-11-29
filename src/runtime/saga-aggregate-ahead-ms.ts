@@ -1,6 +1,7 @@
 import { OUTBOX_STATUS, type OutboxExecutor } from '@hoshinotatsuya/outbox';
 import { sql } from 'drizzle-orm';
 
+import { sagaQuery } from '../store/saga-query';
 import { sagaTableRef } from '../store/saga-table-ref';
 
 /**
@@ -18,7 +19,8 @@ export const sagaAggregateAheadMs = async (
   aggregate: { readonly type: string; readonly id: string },
   own: Date,
 ): Promise<number | null> => {
-  const result = await tx.execute(
+  const result = await sagaQuery(
+    tx,
     sql`SELECT (EXTRACT(EPOCH FROM (max(created_at) - ${own})) * 1000)::float8 AS ahead
           FROM ${sagaTableRef(outbox.table, outbox.schema ?? undefined)}
          WHERE aggregate_type = ${aggregate.type} AND aggregate_id = ${aggregate.id}

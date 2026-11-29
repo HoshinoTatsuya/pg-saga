@@ -1,6 +1,6 @@
 {
   "$schema": "https://biomejs.dev/schemas/2.5.12/schema.json",
-  "files": { "includes": ["src/**"] },
+  "files": { "includes": ["src/**", "test-deps/drizzle-1/specs/**"] },
   "formatter": { "enabled": true, "indentStyle": "space", "indentWidth": 2, "lineWidth": 110 },
   "javascript": { "formatter": { "quoteStyle": "single", "trailingCommas": "all" } },
   "linter": {

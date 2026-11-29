@@ -42,13 +42,17 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm run typecheck
       - run: pnpm run lint
+      # `pnpm test` runs the suite twice, one run after the other: against drizzle-orm 0.45 (the root
+      # devDependency) and against 1.0 (test-deps/drizzle-1), see scripts/test-drizzle-lines.sh.
       - run: pnpm test
       - run: pnpm run build
       - if: always()
         uses: actions/upload-artifact@v4
         with:
           name: jest-report-pg${{ matrix.postgres }}
-          path: .jest-report.json
+          path: |
+            .jest-report.json
+            .jest-report.drizzle-1.json
           if-no-files-found: ignore
           retention-days: 7
 

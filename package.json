@@ -63,9 +63,9 @@
   },
   "scripts": {
     "build": "rimraf dist && tsc -p tsconfig.build.json && node scripts/emit-esm-types.cjs",
-    "typecheck": "tsc --noEmit && tsc -p tsconfig.examples.json && node scripts/check-readme-examples.cjs",
-    "lint": "biome check src",
-    "test": "scripts/with-postgres.sh jest-groups --out .jest-report.json -- node_modules/.bin/jest && jest-assert-no-skipped .jest-report.json",
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.examples.json && tsc -p tsconfig.drizzle-1.json && node scripts/check-readme-examples.cjs && scripts/check-public-types.sh",
+    "lint": "biome check src test-deps/drizzle-1/specs",
+    "test": "scripts/with-postgres.sh scripts/test-drizzle-lines.sh",
     "test:consumers": "scripts/consumer-matrix.sh",
     "prepublishOnly": "pnpm run typecheck && pnpm run test && pnpm run test:consumers && pnpm run build"
   },
@@ -74,10 +74,10 @@
     "registry": "https://registry.npmjs.org/"
   },
   "peerDependencies": {
-    "@hoshinotatsuya/outbox": "^0.6.0 || ^0.7.0 || ^0.8.0",
-    "@hoshinotatsuya/pg-runtime": "^0.7.1 || ^0.8.0 || ^0.9.0",
+    "@hoshinotatsuya/outbox": "^0.6.0 || ^0.7.0 || ^0.8.0 || ^0.9.0",
+    "@hoshinotatsuya/pg-runtime": "^0.7.1 || ^0.8.0 || ^0.9.0 || ^0.10.0",
     "@types/pg": ">=8.15.0",
-    "drizzle-orm": ">=0.45.2 <0.46",
+    "drizzle-orm": ">=0.45.2 <0.46 || >=1.0.0-rc.6 <2",
     "pg": "^8.18.0"
   },
   "peerDependenciesMeta": {
@@ -90,8 +90,8 @@
     "@hoshinotatsuya/arch-gates": "^0.13.0",
     "@hoshinotatsuya/fault-kit": "^0.3.1",
     "@hoshinotatsuya/jest-groups": "^0.7.2",
-    "@hoshinotatsuya/outbox": "0.8.1",
-    "@hoshinotatsuya/pg-runtime": "0.9.1",
+    "@hoshinotatsuya/outbox": "0.9.0",
+    "@hoshinotatsuya/pg-runtime": "0.10.0",
     "@types/jest": "30.0.0",
     "@types/node": "24.0.15",
     "@types/pg": "8.23.1",

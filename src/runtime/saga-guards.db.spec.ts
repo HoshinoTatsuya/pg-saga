@@ -8,6 +8,7 @@ import { defineSaga } from '../definition/define-saga';
 import { SagaConfigError } from '../errors/saga-config.error';
 import { SagaDefinitionUnavailableError } from '../errors/saga-definition-unavailable.error';
 import { sagaReplyOf } from '../remote/saga-reply-of';
+import { sagaQuery } from '../store/saga-query';
 import { billingParticipant, newBillingScript, paymentSaga } from '../testing/billing-participant';
 import {
   createReplica,
@@ -203,7 +204,7 @@ describeDb('SagaOrchestrator: protective checks', () => {
     [
       'an own runner (drizzle db.transaction)',
       (pool: Pool): SagaTransactionRunner => {
-        const db = drizzle(pool);
+        const db = drizzle({ client: pool });
         return (work) => db.transaction(work);
       },
     ],
@@ -399,7 +400,7 @@ describeDb('SagaOrchestrator: protective checks', () => {
     const replica = createReplica({ pool: database.pool, clock, definitions: [] });
     const run = sagaTransactionRunner(replica.db, { lockTimeoutMs: 1_234 });
     const seen = await run(async (tx) => {
-      const result = await tx.execute(sql`SELECT current_setting('lock_timeout') AS value`);
+      const result = await sagaQuery(tx, sql`SELECT current_setting('lock_timeout') AS value`);
       return String((result.rows[0] as { value: string }).value);
     });
 

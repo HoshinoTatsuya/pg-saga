@@ -3,6 +3,7 @@ import { sql } from 'drizzle-orm';
 import { SAGA_HANDLED } from '../constants/saga-handled.constant';
 import { SAGA_STATUS } from '../constants/saga-status.constant';
 import { SagaStateError } from '../errors/saga-state.error';
+import { sagaQuery } from '../store/saga-query';
 import {
   createReplica,
   effectsOf,
@@ -377,7 +378,7 @@ describeDb('SagaOrchestrator: local steps', () => {
     // timeoutMs 200 held the instance row and the connection for all 3 seconds.
     const seen: string[] = [];
     script.inside = async (step, args) => {
-      const result = await args.tx.execute(sql`SELECT current_setting('statement_timeout') AS value`);
+      const result = await sagaQuery(args.tx, sql`SELECT current_setting('statement_timeout') AS value`);
       seen.push(`${step}:${String((result.rows[0] as { value: string }).value)}`);
     };
     const definition = orderSaga(script, 1, 200);

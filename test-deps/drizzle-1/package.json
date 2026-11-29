@@ -1,0 +1,10 @@
+{
+  "name": "pg-saga-test-deps-drizzle-1",
+  "private": true,
+  "description": "drizzle-orm 1.0 for the package's second test run and typecheck: a separate workspace package, so drizzle's peers (pg, @types/pg) resolve to this package's own copies and the root keeps drizzle-orm 0.45.",
+  "devDependencies": {
+    "@types/pg": "8.23.1",
+    "drizzle-orm": "1.0.0-rc.6",
+    "pg": "8.18.0"
+  }
+}

@@ -26,10 +26,11 @@ export const migrationSql = [
 export const orderSaga = defineSaga<{ orderId: string }>('order', { version: 1 })
   .step('reserve', {
     execute: async ({ tx, context }) => {
-      const { rows } = await tx.execute(
+      const result = await tx.execute(
         sql`INSERT INTO reservations (order_id) VALUES (${context.orderId}) RETURNING id`,
       );
-      const [row] = rows as ReadonlyArray<{ id: number }>;
+      // One statement gives one result; drizzle-orm 1.0 types the raw answer as one result or a list.
+      const [row] = ('rows' in result ? result.rows : []) as ReadonlyArray<{ id: number }>;
       if (row === undefined) {
         throw new Error('reservation was not inserted');
       }
@@ -53,7 +54,7 @@ export const orderSaga = defineSaga<{ orderId: string }>('order', { version: 1 }
 
 // 3. Wiring: one outbox store, the orchestrator, the outbox handlers and a relay over the SAME store.
 export const startSagaRuntime = (pool: Pool) => {
-  const db = drizzle(pool);
+  const db = drizzle({ client: pool });
   const outbox = new OutboxStore(db, { table: 'app_outbox' });
   const orchestrator = new SagaOrchestrator({
     db,

@@ -12,6 +12,29 @@ All notable changes to this package are documented here. The format follows
   English (they used to be in Russian). Match on error classes (`SagaConfigError`, `SagaPayloadError`,
   `SagaStateError`, `SagaDefinitionUnavailableError`, …), statuses and journal events instead of text.
   Behaviour and the API are unchanged.
+- **drizzle-orm 1.0 support** next to 0.45: the peer range is `>=0.45.2 <0.46 || >=1.0.0-rc.6 <2`; the peer ranges
+  add `@hoshinotatsuya/outbox` `^0.9.0` and `@hoshinotatsuya/pg-runtime` `^0.10.0` (their releases with drizzle-orm
+  1.0 and English messages; the devDependencies are outbox 0.9.0 and pg-runtime 0.10.0).
+- `defineSagaTables` is typed from the consumer's own drizzle functions (`SagaInstanceColumns`,
+  `SagaJournalColumns`) instead of the inferred 0.45 builder types: its published declarations did not compile
+  against drizzle-orm 1.0. Column names are `string` in the type; the journal `id` column is named by its key (the
+  database name is `id`, as before).
+- outbox 0.9 types `execute` as one result or a list; every saga query now goes through one internal helper that
+  refuses a list (several statements in one text) instead of reading it as "no rows". A step's `tx` is outbox's
+  `OutboxTransaction`, so with outbox 0.9 its `execute` answer is that union too (see `examples/quick-start.ts`).
+- `pnpm test` runs the suite twice, one run after the other, each through jest-groups: against drizzle-orm 0.45.2
+  and against 1.0.0-rc.6 (workspace package `test-deps/drizzle-1`, `jest.drizzle-1.config.js`); a spec in each run
+  proves the loaded line, including inside outbox and pg-runtime. `pnpm typecheck` also compiles sources, specs and
+  examples against 1.0 and the published declarations against both lines (`scripts/check-public-types.sh`).
+- Specs, examples, the README and the `SagaConfigError` text of `sagaTransactionRunner` use
+  `drizzle({ client: pool })`: in drizzle-orm 1.0 `drizzle(pool)` builds a separate pool from default settings.
+- README and README.ru: a requirements table for both drizzle-orm lines.
+
+### Migration
+
+- On drizzle-orm 1.0, build the database with `drizzle({ client: pool })`, and install outbox 0.9.0+ and
+  pg-runtime 0.10.0+.
+- With outbox 0.9, read `tx.execute(...)` in steps as one result or a list (`'rows' in result`).
 
 ## 0.4.1 — 2026-11-21
 

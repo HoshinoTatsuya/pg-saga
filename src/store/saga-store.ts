@@ -23,6 +23,7 @@ import type { SagaTableNames } from '../types/saga-table-names.type';
 import { decodeJournalEntry } from './decode-journal-entry';
 import { decodeSagaInstance } from './decode-saga-instance';
 import { decodeTimestamp } from './decode-timestamp';
+import { sagaQuery } from './saga-query';
 import { sagaTableRef } from './saga-table-ref';
 
 /**
@@ -54,7 +55,8 @@ export class SagaStore {
     },
     now: Date,
   ): Promise<boolean> {
-    const result = await tx.execute(
+    const result = await sagaQuery(
+      tx,
       sql`INSERT INTO ${this._instances}
             (id, name, version, steps, status, step_index, attempt, generation, context, created_at, updated_at)
           VALUES (${row.id}, ${row.name}, ${row.version},
@@ -70,13 +72,13 @@ export class SagaStore {
    * of the same instance waits here and reads the already moved state.
    */
   public async lock(tx: OutboxExecutor, id: string): Promise<SagaInstance | null> {
-    const result = await tx.execute(sql`SELECT * FROM ${this._instances} WHERE id = ${id} FOR UPDATE`);
+    const result = await sagaQuery(tx, sql`SELECT * FROM ${this._instances} WHERE id = ${id} FOR UPDATE`);
     const row = result.rows[0] as Record<string, unknown> | undefined;
     return row === undefined ? null : decodeSagaInstance(row);
   }
 
   public async get(db: OutboxExecutor, id: string): Promise<SagaInstance | null> {
-    const result = await db.execute(sql`SELECT * FROM ${this._instances} WHERE id = ${id}`);
+    const result = await sagaQuery(db, sql`SELECT * FROM ${this._instances} WHERE id = ${id}`);
     const row = result.rows[0] as Record<string, unknown> | undefined;
     return row === undefined ? null : decodeSagaInstance(row);
   }
@@ -92,7 +94,8 @@ export class SagaStore {
     now: Date,
     wakeAt: Date | null = null,
   ): Promise<void> {
-    const result = await tx.execute(
+    const result = await sagaQuery(
+      tx,
       sql`UPDATE ${this._instances}
              SET status = ${state.status}, step_index = ${state.stepIndex}, attempt = ${state.attempt},
                  generation = ${state.generation}, context = ${JSON.stringify(state.context)}::jsonb,
@@ -107,7 +110,8 @@ export class SagaStore {
 
   /** The command to the participant was sent: the instance waits for a reply until the timer due time. */
   public async awaitUntil(tx: OutboxExecutor, id: string, wakeAt: Date, now: Date): Promise<void> {
-    await tx.execute(
+    await sagaQuery(
+      tx,
       sql`UPDATE ${this._instances} SET wake_at = ${wakeAt}, updated_at = ${now} WHERE id = ${id}`,
     );
   }
@@ -126,7 +130,8 @@ export class SagaStore {
         sql`(${sagaId}, ${entry.event}, ${entry.phase}, ${entry.stepIndex}, ${entry.step}, ${entry.attempt},
              ${entry.generation}, ${entry.detail}, ${now})`,
     );
-    await tx.execute(
+    await sagaQuery(
+      tx,
       sql`INSERT INTO ${this._journal} (saga_id, event, phase, step_index, step, attempt, generation, detail, at)
           VALUES ${sql.join(values, sql`, `)}`,
     );
@@ -134,7 +139,7 @@ export class SagaStore {
 
   /** The instance journal in write order. */
   public async journalOf(db: OutboxExecutor, id: string): Promise<SagaJournalEntry[]> {
-    const result = await db.execute(sql`SELECT * FROM ${this._journal} WHERE saga_id = ${id} ORDER BY id`);
+    const result = await sagaQuery(db, sql`SELECT * FROM ${this._journal} WHERE saga_id = ${id} ORDER BY id`);
     return (result.rows as Record<string, unknown>[]).map(decodeJournalEntry);
   }
 
@@ -151,7 +156,8 @@ export class SagaStore {
       reply.phase === SAGA_PHASE.execute
         ? SAGA_JOURNAL_EVENT.stepCompleted
         : SAGA_JOURNAL_EVENT.stepCompensated;
-    const result = await tx.execute(
+    const result = await sagaQuery(
+      tx,
       sql`SELECT EXISTS (SELECT 1 FROM ${this._journal}
                           WHERE saga_id = ${sagaId} AND event = ${SAGA_JOURNAL_EVENT.stepDispatched}
                             AND phase = ${reply.phase} AND step_index = ${reply.stepIndex}
@@ -173,7 +179,8 @@ export class SagaStore {
     stepIndex: number,
     generation: number,
   ): Promise<boolean> {
-    const result = await tx.execute(
+    const result = await sagaQuery(
+      tx,
       sql`SELECT EXISTS (SELECT 1 FROM ${this._journal}
                           WHERE saga_id = ${sagaId} AND event = ${SAGA_JOURNAL_EVENT.stepTimedOut}
                             AND phase = ${SAGA_PHASE.execute} AND step_index = ${stepIndex}
@@ -215,7 +222,8 @@ export class SagaStore {
     }
     // Oldest by the LAST MOVE first, by the same expression as the stalled
     // filter: an instance moved long ago but waiting for a timer is not the oldest.
-    const result = await db.execute(
+    const result = await sagaQuery(
+      db,
       sql`SELECT * FROM ${this._instances} WHERE ${sql.join(conditions, sql` AND `)}
            ORDER BY ${sql.raw(SAGA_LAST_MOVE_SQL)}, id LIMIT ${limit}`,
     );
@@ -234,7 +242,8 @@ export class SagaStore {
     limit: number,
   ): Promise<SagaInstance[]> {
     const lastMove = sql.raw(SAGA_LAST_MOVE_SQL);
-    const result = await db.execute(
+    const result = await sagaQuery(
+      db,
       sql`SELECT * FROM ${this._instances}
            WHERE status IN (${sql.join(
              SAGA_ACTIVE_STATUSES.map((status) => sql`${status}`),
@@ -254,7 +263,8 @@ export class SagaStore {
     event: string,
     generation: number,
   ): Promise<SagaJournalEntry | null> {
-    const result = await tx.execute(
+    const result = await sagaQuery(
+      tx,
       sql`SELECT * FROM ${this._journal}
            WHERE saga_id = ${sagaId} AND event = ${event} AND generation = ${generation}
            ORDER BY id DESC LIMIT 1`,
@@ -265,7 +275,8 @@ export class SagaStore {
 
   /** A snapshot of sagas: active, stuck, started and finished since `since`, the age of the oldest active one. */
   public async stats(db: OutboxExecutor, now: Date, since: Date): Promise<SagaStats[]> {
-    const result = await db.execute(
+    const result = await sagaQuery(
+      db,
       sql`SELECT name,
                  count(*) FILTER (WHERE status = ${SAGA_STATUS.running})::int AS running,
                  count(*) FILTER (WHERE status = ${SAGA_STATUS.compensating})::int AS compensating,
@@ -322,7 +333,8 @@ export class SagaStore {
       if (deleted >= batch) {
         break;
       }
-      const result = await db.execute(
+      const result = await sagaQuery(
+        db,
         sql`WITH doomed AS MATERIALIZED (
               SELECT id FROM ${this._instances}
                WHERE status = ${status} AND updated_at < ${before}

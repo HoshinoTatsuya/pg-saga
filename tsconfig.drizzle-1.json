@@ -1,0 +1,15 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "rootDir": ".",
+    "noEmit": true,
+    "paths": {
+      "drizzle-orm": ["./test-deps/drizzle-1/node_modules/drizzle-orm"],
+      "drizzle-orm/*": ["./test-deps/drizzle-1/node_modules/drizzle-orm/*"],
+      "@hoshinotatsuya/pg-saga": ["./src/index.ts"],
+      "@hoshinotatsuya/outbox": ["./node_modules/@hoshinotatsuya/outbox/dist/index.d.ts"]
+    }
+  },
+  "include": ["src", "examples", "test-deps/drizzle-1/specs"],
+  "exclude": ["src/**/*.drizzle-045.*"]
+}

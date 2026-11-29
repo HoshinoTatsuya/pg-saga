@@ -74,7 +74,7 @@ describeDb.each([
         ahead,
       ),
     );
-    const db = drizzle(pool);
+    const db = drizzle({ client: pool });
     expect({
       ahead: await sagaAggregateAheadMs(
         db,

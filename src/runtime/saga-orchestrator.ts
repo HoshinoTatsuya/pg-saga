@@ -22,6 +22,7 @@ import { SagaPayloadError } from '../errors/saga-payload.error';
 import { SagaStepRejectedError } from '../errors/saga-step-rejected.error';
 import { SagaStepTimeoutError } from '../errors/saga-step-timeout.error';
 import { parseSagaReply } from '../remote/parse-saga-reply';
+import { sagaQuery } from '../store/saga-query';
 import { SagaStore } from '../store/saga-store';
 import type { SagaCommandDraft } from '../types/saga-command-draft.type';
 import type { SagaCommandMeta } from '../types/saga-command-meta.type';
@@ -1150,7 +1151,7 @@ export class SagaOrchestrator {
 
   /** statement_timeout = the step ceiling until the step ends; returns the previous value. */
   private static async _limitStatements(tx: OutboxTransaction, timeoutMs: number): Promise<string> {
-    const previous = await tx.execute(sql`SELECT current_setting('statement_timeout') AS value`);
+    const previous = await sagaQuery(tx, sql`SELECT current_setting('statement_timeout') AS value`);
     await tx.execute(sql`SELECT set_config('statement_timeout', ${`${String(timeoutMs)}ms`}, true)`);
     return String((previous.rows[0] as { value: unknown } | undefined)?.value ?? '0');
   }

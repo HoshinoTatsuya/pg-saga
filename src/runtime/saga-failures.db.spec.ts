@@ -5,6 +5,7 @@ import { integer, pgTable, serial, text } from 'drizzle-orm/pg-core';
 import { Client } from 'pg';
 import { SAGA_STATUS } from '../constants/saga-status.constant';
 import { defineSaga } from '../definition/define-saga';
+import { sagaQuery } from '../store/saga-query';
 import {
   createReplica,
   effectsOf,
@@ -47,7 +48,7 @@ describeDb('SagaOrchestrator: infrastructure failures', () => {
           return;
         }
         script.inside = undefined;
-        const { rows } = await args.tx.execute(sql`SELECT pg_backend_pid() AS pid`);
+        const { rows } = await sagaQuery(args.tx, sql`SELECT pg_backend_pid() AS pid`);
         entered(Number((rows[0] as { pid: number }).pid));
         await gate;
       };
@@ -302,7 +303,7 @@ describeDb('SagaOrchestrator: infrastructure failures', () => {
           pool,
           clock,
           definitions: [definition],
-          transaction: () => sagaTransactionRunner(drizzle(pool), { lockTimeoutMs: 1_000 }),
+          transaction: () => sagaTransactionRunner(drizzle({ client: pool }), { lockTimeoutMs: 1_000 }),
         });
         await replica.start(definition, 'late-1', { x: 1 });
 

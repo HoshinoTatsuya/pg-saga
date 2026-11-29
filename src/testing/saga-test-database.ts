@@ -78,7 +78,7 @@ export const createTestDatabase = async (): Promise<TestDatabase> => {
     adminUrl: adminUrl.toString(),
     role,
     pool,
-    db: drizzle(pool),
+    db: drizzle({ client: pool }),
     newPool,
     drop: async () => {
       await Promise.all(pools.map((item) => item.end().catch(() => undefined)));

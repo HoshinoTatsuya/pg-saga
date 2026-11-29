@@ -54,7 +54,7 @@ describeDb('SagaOrchestrator: a frozen network and transaction idle time', () =>
 
   /** An orchestrator with ITS OWN transaction (without `deps.transaction`) and a relay over the pool. */
   const replicaOn = (pool: Pool, definitions: ReturnType<typeof holdSaga>[]) => {
-    const db = drizzle(pool);
+    const db = drizzle({ client: pool });
     const outbox = new OutboxStore(db, { table: TEST_TABLES.outbox, deliveryTimeoutMs: DELIVERY_MS });
     const orchestrator = new SagaOrchestrator({
       db,
@@ -192,7 +192,7 @@ describeDb('SagaOrchestrator: a frozen network and transaction idle time', () =>
   }, 30_000);
 
   it('register: a local step no shorter than the transaction idle ceiling of its runner is refused at startup', () => {
-    const db = drizzle(database.pool);
+    const db = drizzle({ client: database.pool });
     const orchestrator = new SagaOrchestrator({
       db,
       outbox: new OutboxStore(db, { table: TEST_TABLES.outbox, deliveryTimeoutMs: 60_000 }),
