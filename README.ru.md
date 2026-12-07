@@ -29,7 +29,7 @@ pnpm add @hoshinotatsuya/pg-saga @hoshinotatsuya/outbox @hoshinotatsuya/pg-runti
 pnpm add -D @types/pg   # необязательно, для TypeScript
 ```
 
-Peer-зависимости (точные диапазоны — `peerDependencies` в `package.json`): `@hoshinotatsuya/outbox` `^0.6.0 || ^0.7.0 || ^0.8.0 || ^0.9.0`, `@hoshinotatsuya/pg-runtime` `^0.7.1 || ^0.8.0 || ^0.9.0 || ^0.10.0 || ^0.11.0 || ^0.12.0` (с drizzle-orm 1.0 — 0.10.0 и новее), `drizzle-orm` `>=0.45.2 <0.46 || >=1.0.0-rc.6 <2` ([обе линии](#drizzle-orm-045-и-10)), `pg` `^8.18.0`, `@types/pg` `>=8.15.0` (необязательна). Node.js ≥ 24, PostgreSQL 15–18.
+Peer-зависимости (точные диапазоны — `peerDependencies` в `package.json`): `@hoshinotatsuya/outbox` `^0.6.0 || ^0.7.0 || ^0.8.0 || ^0.9.0`, `@hoshinotatsuya/pg-runtime` `^0.7.1 || ^0.8.0 || ^0.9.0 || ^0.10.0 || ^0.11.0 || ^0.12.0 || ^0.13.0` (с drizzle-orm 1.0 — 0.10.0 и новее), `drizzle-orm` `>=0.45.2 <0.46 || >=1.0.0-rc.6 <2` ([обе линии](#drizzle-orm-045-и-10)), `pg` `^8.18.0`, `@types/pg` `>=8.15.0` (необязательна). Node.js ≥ 24, PostgreSQL 15–18.
 
 Все примеры кода ниже — файлы каталога [`examples/`](examples): `pnpm typecheck` проверяет их против исходников пакета и сверяет, что README цитирует их дословно.
 

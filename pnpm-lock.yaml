@@ -182,8 +182,8 @@ importers:
         specifier: 0.9.0
         version: 0.9.0(@types/pg@8.23.1)(drizzle-orm@0.45.2(@types/pg@8.23.1)(pg@8.18.0))(pg@8.18.0)
       '@hoshinotatsuya/pg-runtime':
-        specifier: 0.12.0
-        version: 0.12.0(@types/pg@8.23.1)(drizzle-orm@0.45.2(@types/pg@8.23.1)(pg@8.18.0))(pg@8.18.0)
+        specifier: 0.13.0
+        version: 0.13.0(@types/pg@8.23.1)(drizzle-orm@0.45.2(@types/pg@8.23.1)(pg@8.18.0))(pg@8.18.0)
       '@types/jest':
         specifier: 30.0.0
         version: 30.0.0
@@ -499,12 +499,12 @@ packages:
       '@types/pg':
         optional: true
 
-  '@hoshinotatsuya/pg-runtime@0.12.0':
-    resolution: {integrity: sha512-78efic2OdyUbFczkDGWXxlFcQSgy0URikTMiUs8qESUfd9RX61pYDGKmEb+JqRzEsgdPROSZQCr/PxWn/HvpRg==}
+  '@hoshinotatsuya/pg-runtime@0.13.0':
+    resolution: {integrity: sha512-OgB7Apie8z3nP+WNLiVG5WRYloumDEZJYzny/bDMc8bMSpZZq9/azReR7G2zWIOuaPAgm1f/VWfdNHHfRbRcdQ==}
     engines: {node: '>=24.0.0'}
     peerDependencies:
       '@types/pg': '>=8.15.0'
-      drizzle-orm: '>=0.45.2 <0.46 || >=1.0.0-rc.6 <2'
+      drizzle-orm: '>=0.45.2 <0.46 || >=1.0.0-rc.6 <1.0.0-rc.7'
       pg: ^8.18.0
     peerDependenciesMeta:
       '@types/pg':
@@ -2474,7 +2474,7 @@ snapshots:
     optionalDependencies:
       '@types/pg': 8.23.1
 
-  '@hoshinotatsuya/pg-runtime@0.12.0(@types/pg@8.23.1)(drizzle-orm@0.45.2(@types/pg@8.23.1)(pg@8.18.0))(pg@8.18.0)':
+  '@hoshinotatsuya/pg-runtime@0.13.0(@types/pg@8.23.1)(drizzle-orm@0.45.2(@types/pg@8.23.1)(pg@8.18.0))(pg@8.18.0)':
     dependencies:
       drizzle-orm: 0.45.2(@types/pg@8.23.1)(pg@8.18.0)
       pg: 8.18.0
