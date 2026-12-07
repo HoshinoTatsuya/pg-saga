@@ -95,7 +95,7 @@ it('the library table is accepted by the consumer drizzle functions', () => {
 
 failures=0
 run_case() {
-  local label="$1" module="$2" resolution="$3" type="$4" jest="$5" drizzle="${6:-0.45.2}" pg_runtime="0.11.0"
+  local label="$1" module="$2" resolution="$3" type="$4" jest="$5" drizzle="${6:-0.45.2}" pg_runtime="0.12.0"
   local dir="${WORK}/${label}"
   mkdir -p "${dir}/src"
   cat >"${dir}/package.json" <<JSON

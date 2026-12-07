@@ -4,6 +4,11 @@ All notable changes to this package are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the package uses
 [Semantic Versioning](https://semver.org/) (before 1.0 a breaking change bumps the minor version).
 
+## 0.5.2 — 2026-12-07
+
+### Changed
+- Peer `@hoshinotatsuya/pg-runtime` also accepts ^0.12.0 (tested on 0.12.0).
+
 ## 0.5.1 — 2026-12-07
 
 - The `@hoshinotatsuya/pg-runtime` peer range adds `^0.11.0`; the devDependency is 0.11.0. No code change.
