@@ -4,6 +4,20 @@ All notable changes to this package are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the package uses
 [Semantic Versioning](https://semver.org/) (before 1.0 a breaking change bumps the minor version).
 
+## 0.5.1 — 2026-12-07
+
+- The `@hoshinotatsuya/pg-runtime` peer range adds `^0.11.0`; the devDependency is 0.11.0. No code change.
+  pg-runtime 0.11.0 throws its own query refusals (`PoolerIncompatibleError`, `TransactionClientMisuseError`) from
+  its functions as themselves instead of as the `cause` of drizzle's `DrizzleQueryError`. Nothing here depended on
+  the wrapped form: the orchestrator catches a step's error inside the transaction, before pg-runtime sees it, so
+  a step's `SagaStepFailure` carries what the step threw, as before; the failure text (`last_error`, `failure`,
+  journal) walks the `cause` chain and skips drizzle's wrapper, so it is the same for both forms and has no
+  statement or parameters; the outbox write classification reads codes along the chain. A spec in
+  `saga-error-text.spec.ts` pins the text for both forms with the real error classes.
+- The consumer matrix installs pg-runtime 0.11.0 in the pnpm cases (and checks that it is the installed version)
+  and adds an npm family case with outbox 0.9.0 and pg-runtime 0.11.0 next to the 0.10.0 and 0.9.1 ones.
+- README and README.ru: the peer range.
+
 ## 0.5.0 — 2026-11-29
 
 - **Breaking for anyone matching message text:** all error messages, journal and failure texts written by the

@@ -44,7 +44,7 @@ Peer dependencies (see `peerDependencies` in `package.json` for the exact ranges
 | Peer | Range | Why |
 |---|---|---|
 | `@hoshinotatsuya/outbox` | `^0.6.0 \|\| ^0.7.0 \|\| ^0.8.0 \|\| ^0.9.0` (0.9.0 for drizzle-orm 1.0) | outbox store, inbox, relay, handlers |
-| `@hoshinotatsuya/pg-runtime` | `^0.7.1 \|\| ^0.8.0 \|\| ^0.9.0 \|\| ^0.10.0` (0.10.0 for drizzle-orm 1.0) | `transactionKeepingFailure` behind `sagaTransactionRunner` |
+| `@hoshinotatsuya/pg-runtime` | `^0.7.1 \|\| ^0.8.0 \|\| ^0.9.0 \|\| ^0.10.0 \|\| ^0.11.0` (0.10.0 or later for drizzle-orm 1.0) | `transactionKeepingFailure` behind `sagaTransactionRunner` |
 | `drizzle-orm` | `>=0.45.2 <0.46 \|\| >=1.0.0-rc.6 <2` ([both lines](#drizzle-orm-045-and-10)) | database handle (`drizzle({ client: pool })`), table schema for drizzle-kit |
 | `pg` | `^8.18.0` | driver |
 | `@types/pg` | `>=8.15.0` (optional) | types |

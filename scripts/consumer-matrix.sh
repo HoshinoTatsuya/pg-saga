@@ -95,7 +95,7 @@ it('the library table is accepted by the consumer drizzle functions', () => {
 
 failures=0
 run_case() {
-  local label="$1" module="$2" resolution="$3" type="$4" jest="$5" drizzle="${6:-0.45.2}"
+  local label="$1" module="$2" resolution="$3" type="$4" jest="$5" drizzle="${6:-0.45.2}" pg_runtime="0.11.0"
   local dir="${WORK}/${label}"
   mkdir -p "${dir}/src"
   cat >"${dir}/package.json" <<JSON
@@ -106,7 +106,7 @@ run_case() {
   "dependencies": {
     "@hoshinotatsuya/pg-saga": "file:${TARBALL}",
     "@hoshinotatsuya/outbox": "0.9.0",
-    "@hoshinotatsuya/pg-runtime": "0.10.0",
+    "@hoshinotatsuya/pg-runtime": "${pg_runtime}",
     "drizzle-orm": "${drizzle}",
     "pg": "8.21.0"
   },
@@ -178,11 +178,16 @@ JS
   (cd "${dir}" && pnpm install --prefer-offline --silent >"${dir}/install.log" 2>&1) || {
     echo "${label}: install failed"; tail -5 "${dir}/install.log"; failures=$((failures + 1)); return
   }
-  # The case checks the drizzle line it names: a case that silently got another version proves nothing.
+  # The case checks the drizzle line and the pg-runtime version it names: a case that silently got another
+  # version proves nothing.
   local installed
   installed="$(cd "${dir}" && node -p 'require("./node_modules/drizzle-orm/package.json").version')"
   if [[ "${installed}" != "${drizzle}" ]]; then
     echo "${label}: drizzle-orm ${installed} is installed, ${drizzle} expected"; failures=$((failures + 1)); return
+  fi
+  installed="$(cd "${dir}" && node -p 'require("./node_modules/@hoshinotatsuya/pg-runtime/package.json").version')"
+  if [[ "${installed}" != "${pg_runtime}" ]]; then
+    echo "${label}: pg-runtime ${installed} is installed, ${pg_runtime} expected"; failures=$((failures + 1)); return
   fi
   if (cd "${dir}" && node_modules/.bin/tsc -p tsconfig.json >"${dir}/tsc.log" 2>&1); then
     echo "${label}: tsc is green"
@@ -252,12 +257,13 @@ JSON
     echo "${label}: runtime with pg-runtime ${runtime} is RED"; head -5 "${dir}/runtime.log"; failures=$((failures + 1))
   fi
 }
-# Only the latest lines are publicly released (outbox 0.8 and 0.9, pg-runtime 0.9 and 0.10, project-scope 0.3):
+# Only the latest lines are publicly released (outbox 0.8 and 0.9, pg-runtime 0.9, 0.10 and 0.11, project-scope 0.3):
 # the earlier ones (outbox 0.6/0.7, pg-runtime 0.7/0.8) were not published on npmjs.com, their compatibility
 # was checked before publishing and is not repeated in the public CI: there is nothing to install.
 npm_family_case 0.8.1 0.9.1 '"@hoshinotatsuya/project-scope": "0.3.2",'
 npm_family_case 0.8.1 0.9.1 ''
 npm_family_case 0.9.0 0.10.0 ''
+npm_family_case 0.9.0 0.11.0 ''
 
 if [[ "${failures}" -gt 0 ]]; then
   echo "consumer matrix: ${failures} red"

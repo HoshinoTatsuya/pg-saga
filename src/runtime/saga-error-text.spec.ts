@@ -1,5 +1,6 @@
 import { runInNewContext } from 'node:vm';
 
+import { PoolerIncompatibleError } from '@hoshinotatsuya/pg-runtime';
 import { DrizzleQueryError } from 'drizzle-orm';
 
 import { sagaErrorText } from './saga-error-text';
@@ -31,6 +32,28 @@ describe('sagaErrorText', () => {
       'failure without a description',
       'failure without a description',
     ]);
+  });
+
+  it('a pg-runtime refusal of a statement sent through tx: the same text wrapped by drizzle (as a step sees it, and as pg-runtime up to 0.10 threw it) and as itself with drizzle error in queryError (pg-runtime 0.11 entry points), without the statement and its parameters', () => {
+    const refusal = (): PoolerIncompatibleError =>
+      new PoolerIncompatibleError(['SET without LOCAL: the setting stays on the server connection']);
+    const statement = "SET app.secret = 'card 4276-0000'";
+    const wrapped = new DrizzleQueryError(statement, ['4276-0000'], refusal());
+    const unwrapped = refusal();
+    // The shape pg-runtime 0.11 gives: drizzle's error kept, not enumerable, its cause is the refusal itself.
+    Object.defineProperty(unwrapped, 'queryError', {
+      value: new DrizzleQueryError(statement, ['4276-0000'], unwrapped),
+      enumerable: false,
+    });
+    const texts = [sagaErrorText(wrapped), sagaErrorText(unwrapped)];
+    expect(texts).toEqual([
+      `PoolerIncompatibleError: ${refusal().message}`,
+      `PoolerIncompatibleError: ${refusal().message}`,
+    ]);
+    for (const text of texts) {
+      expect(text).not.toContain('4276');
+      expect(text).not.toContain('Failed query');
+    }
   });
 
   it('only a wrapper without a cause: a neutral text, not SQL with parameters', () => {
