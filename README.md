@@ -495,7 +495,9 @@ depend on the line.
 ### Versions
 
 - Node.js ≥ 24.
-- PostgreSQL 15, 16, 17, 18 (the full suite runs on each); also behind PgBouncer in transaction mode.
+- PostgreSQL 15, 16, 17, 18 and 19 (the full suite runs on each); also behind PgBouncer 1.26.1 in transaction mode
+  (checked on 17.12 and 19.0 with 8 server connections per pool, on the drizzle-orm 0.45 line: everything passes
+  except the two specs of the test helper `src/testing/drop-database.ts`, which need a direct server connection).
 - `drizzle-orm` 0.45.x or 1.0 ([table above](#drizzle-orm-045-and-10)), `pg` 8.18+, TypeScript 5.9+.
 
 ## Testing and development
@@ -515,7 +517,7 @@ each — the suite never saturates the machine. It runs twice, one run after the
 (the root devDependency) and against 1.0 (the workspace package `test-deps/drizzle-1`, `jest.drizzle-1.config.js`);
 `src/drizzle-line.drizzle-045.spec.ts` and `test-deps/drizzle-1/specs/drizzle-line.drizzle-1.db.spec.ts` prove that
 each run loads its line, including inside `@hoshinotatsuya/outbox` and `@hoshinotatsuya/pg-runtime`. Set `PG_TEST_URL` to use an existing server (CI does) and
-`PG_TEST_IMAGE` for another image (`postgres:15-alpine` … `postgres:18-alpine`). Each suite runs under a role
+`PG_TEST_IMAGE` for another image (`postgres:15-alpine` … `postgres:19-alpine`). Each suite runs under a role
 **without** superuser rights, with a real outbox relay driven by a controlled clock.
 
 ## License

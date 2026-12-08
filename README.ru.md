@@ -29,7 +29,7 @@ pnpm add @hoshinotatsuya/pg-saga @hoshinotatsuya/outbox @hoshinotatsuya/pg-runti
 pnpm add -D @types/pg   # необязательно, для TypeScript
 ```
 
-Peer-зависимости (точные диапазоны — `peerDependencies` в `package.json`): `@hoshinotatsuya/outbox` `^0.6.0 || ^0.7.0 || ^0.8.0 || ^0.9.0`, `@hoshinotatsuya/pg-runtime` `^0.7.1 || ^0.8.0 || ^0.9.0 || ^0.10.0 || ^0.11.0 || ^0.12.0 || ^0.13.0` (с drizzle-orm 1.0 — 0.10.0 и новее), `drizzle-orm` `>=0.45.2 <0.46 || >=1.0.0-rc.6 <2` ([обе линии](#drizzle-orm-045-и-10)), `pg` `^8.18.0`, `@types/pg` `>=8.15.0` (необязательна). Node.js ≥ 24, PostgreSQL 15–18.
+Peer-зависимости (точные диапазоны — `peerDependencies` в `package.json`): `@hoshinotatsuya/outbox` `^0.6.0 || ^0.7.0 || ^0.8.0 || ^0.9.0`, `@hoshinotatsuya/pg-runtime` `^0.7.1 || ^0.8.0 || ^0.9.0 || ^0.10.0 || ^0.11.0 || ^0.12.0 || ^0.13.0` (с drizzle-orm 1.0 — 0.10.0 и новее), `drizzle-orm` `>=0.45.2 <0.46 || >=1.0.0-rc.6 <2` ([обе линии](#drizzle-orm-045-и-10)), `pg` `^8.18.0`, `@types/pg` `>=8.15.0` (необязательна). Node.js ≥ 24, PostgreSQL 15–19.
 
 Все примеры кода ниже — файлы каталога [`examples/`](examples): `pnpm typecheck` проверяет их против исходников пакета и сверяет, что README цитирует их дословно.
 
@@ -392,7 +392,7 @@ API и поведение пакета на обеих линиях одинак
 
 ## Проверка
 
-`pnpm test` прогоняет набор дважды, один прогон за другим: против drizzle-orm 0.45 (корневая devDependency) и против 1.0 (пакет рабочего пространства `test-deps/drizzle-1`, `jest.drizzle-1.config.js`); `src/drizzle-line.drizzle-045.spec.ts` и `test-deps/drizzle-1/specs/drizzle-line.drizzle-1.db.spec.ts` доказывают, что каждый прогон загружает свою линию, в том числе внутри `@hoshinotatsuya/outbox` и `@hoshinotatsuya/pg-runtime`. `pnpm test` поднимает postgres:17 в docker (`PG_TEST_IMAGE` — другой образ); база каждого набора — под ролью БЕЗ суперправ (проверяется фикстурой), релей — настоящий `OutboxRelay` с управляемыми часами. Набор проходит на Postgres 15, 16, 17, 18 и через PgBouncer в transaction mode (`PG_TEST_URL` — адрес пулера). Поддерживаемые версии — Postgres 15+. `pnpm test:consumers` — собранный пакет в проектах commonjs, node16, nodenext, bundler+ESM, nodenext+ESM (tsc, ts-jest, загрузка входа).
+`pnpm test` прогоняет набор дважды, один прогон за другим: против drizzle-orm 0.45 (корневая devDependency) и против 1.0 (пакет рабочего пространства `test-deps/drizzle-1`, `jest.drizzle-1.config.js`); `src/drizzle-line.drizzle-045.spec.ts` и `test-deps/drizzle-1/specs/drizzle-line.drizzle-1.db.spec.ts` доказывают, что каждый прогон загружает свою линию, в том числе внутри `@hoshinotatsuya/outbox` и `@hoshinotatsuya/pg-runtime`. `pnpm test` поднимает postgres:17 в docker (`PG_TEST_IMAGE` — другой образ); база каждого набора — под ролью БЕЗ суперправ (проверяется фикстурой), релей — настоящий `OutboxRelay` с управляемыми часами. Набор проходит на Postgres 15, 16, 17, 18 и 19 и через PgBouncer 1.26.1 в transaction mode (`PG_TEST_URL` — адрес пулера; проверено на 17.12 и 19.0 с 8 серверными соединениями на пул, на линии drizzle-orm 0.45: проходит всё, кроме двух проверок тестового помощника `src/testing/drop-database.ts`, которым нужно прямое соединение с сервером). Поддерживаемые версии — Postgres 15+. `pnpm test:consumers` — собранный пакет в проектах commonjs, node16, nodenext, bundler+ESM, nodenext+ESM (tsc, ts-jest, загрузка входа).
 
 ```sh
 pnpm install

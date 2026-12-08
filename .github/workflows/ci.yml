@@ -16,7 +16,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        postgres: ['15', '16', '17', '18']
+        postgres: ['15', '16', '17', '18', '19']
     # The suite needs a real PostgreSQL; scripts/with-postgres.sh uses PG_TEST_URL when it is set.
     services:
       postgres:

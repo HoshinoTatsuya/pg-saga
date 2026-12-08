@@ -4,6 +4,14 @@ All notable changes to this package are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the package uses
 [Semantic Versioning](https://semver.org/) (before 1.0 a breaking change bumps the minor version).
 
+## 0.5.4 — 2026-12-08
+
+### Changed
+- PostgreSQL 19 is supported: the full suite (both drizzle-orm lines) passes on 19.0, and CI adds 19 to its matrix.
+  The README now says what the PgBouncer run covers: checked on 17.12 and 19.0 with 8 server connections per pool
+  on the drizzle-orm 0.45 line, everything passes except the two specs of the test helper
+  `src/testing/drop-database.ts`, which need a direct server connection. Documentation only, no code change.
+
 ## 0.5.3 — 2026-12-08
 
 ### Changed
