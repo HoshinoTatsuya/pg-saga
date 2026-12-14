@@ -246,7 +246,7 @@ remote step sees `SagaUncertainMerge` (the output may not have arrived, so new f
 
 ### `SagaOrchestrator`
 
-```ts
+```text
 new SagaOrchestrator(deps: SagaOrchestratorDeps)
 ```
 
@@ -316,7 +316,7 @@ Non-integer or < 1 values throw `SagaConfigError`.
 
 ### `SagaAdmin` — manual repair
 
-```ts
+```text
 new SagaAdmin({ db, transaction, tables, outbox?, commandEventType?, clock?, metrics? })
 ```
 
@@ -328,7 +328,7 @@ live long step would run twice.
 
 ### `SagaStallWatch`
 
-```ts
+```text
 new SagaStallWatch({ db, transaction, outbox, tables, stalledAfterMs, blockAfterMs?, batchSize?, metrics?, logger?, clock? })
 ```
 
@@ -519,6 +519,10 @@ each — the suite never saturates the machine. It runs twice, one run after the
 each run loads its line, including inside `@hoshinotatsuya/outbox` and `@hoshinotatsuya/pg-runtime`. Set `PG_TEST_URL` to use an existing server (CI does) and
 `PG_TEST_IMAGE` for another image (`postgres:15-alpine` … `postgres:19-alpine`). Each suite runs under a role
 **without** superuser rights, with a real outbox relay driven by a controlled clock.
+
+## Security
+
+Report vulnerabilities privately, as described in [SECURITY.md](./SECURITY.md); please do not open a public issue for one.
 
 ## License
 

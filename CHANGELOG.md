@@ -4,6 +4,18 @@ All notable changes to this package are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the package uses
 [Semantic Versioning](https://semver.org/) (before 1.0 a breaking change bumps the minor version).
 
+## 0.5.5 — 2026-12-14
+
+### Documentation
+
+- `SECURITY.md`: how to report a vulnerability privately (a GitHub private security advisory), what to
+  expect and which versions get fixes; both READMEs link it.
+- README: the signatures of `SagaOrchestrator`, `SagaAdmin` and `SagaStallWatch` are `text` blocks (they
+  are notation, not code).
+- The README examples check (`scripts/check-readme-examples.cjs`, part of `pnpm typecheck`) refuses a
+  TypeScript or JavaScript block without an `<!-- example: examples/<file> -->` marker; it used to skip
+  such blocks, so they were checked by nobody.
+
 ## 0.5.4 — 2026-12-08
 
 ### Changed

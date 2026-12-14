@@ -49,6 +49,14 @@ for (const readme of readmes) {
       citedByMain.add(file);
     }
   }
+  // A TypeScript or JavaScript block without a marker is compiled by nobody: it is a violation, not
+  // documentation. Signatures and other notation go in a `text` block.
+  for (let index = 0; index < lines.length; index += 1) {
+    const fence = /^```(ts|typescript|tsx|js|javascript|jsx|mjs|cjs)\s*$/.exec(lines[index]);
+    if (fence !== null && !marker.test(lines[index - 1] ?? '')) {
+      problems.push(`${readme}:${index + 1}: ${fence[1]} block without "<!-- example: examples/<file> -->"`);
+    }
+  }
 }
 
 const examples = existsSync(join(root, 'examples'))
